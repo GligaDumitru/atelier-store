@@ -89,3 +89,6 @@ export const productImagesRelations = relations(productImages, ({ one }) => ({
     references: [products.id],
   }),
 }));
+
+// Better Auth tables live in their own generated file.
+export * from "./auth-schema";
