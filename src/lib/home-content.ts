@@ -132,3 +132,16 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
 ];
 
 export { formatPrice, type Product } from "@/lib/catalogue";
+
+/**
+ * Starting points shown on an empty search. Each should match something in
+ * the catalogue, or the shopper lands on "no results" from our own link.
+ */
+export const searchSuggestions: string[] = [
+  "Leather",
+  "Tote",
+  "Cashmere",
+  "Silk",
+  "Sunglasses",
+  "Wallet",
+];
