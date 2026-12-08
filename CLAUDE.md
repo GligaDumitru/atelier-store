@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, and email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`) exist. No cart, orders, checkout, payment, reviews or product variants. No social login, password reset, email verification or 2FA yet.
+Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`), and a cookie-backed cart (`/cart`) exist. No orders, checkout, payment, reviews or product variants. No social login, password reset, email verification or 2FA yet.
 
 ## Commands
 
@@ -51,6 +51,17 @@ then re-apply the hand edits noted at the top of that file (`user.role` NOT NULL
 
 The Neon HTTP driver does not support interactive transactions; switch to the `neon-serverless` (WebSocket) driver in `src/db/index.ts` if transactions are needed.
 
+### Cart
+
+- **The cart is one httpOnly cookie** (`cart`, 30 days) holding only `{slug, size, quantity}` lines — no cart table. Names, prices and stock always come from the database; the cookie is untrusted input that `parseCart` validates and every read re-checks.
+- **Rules are pure functions** in `src/lib/cart-core.ts` (parse, add, set quantity, remove, `reconcile`, subtotal) and are unit-tested in `tests/cart-core.test.ts`. Put new cart logic there, not in actions or components.
+- **Server actions in `src/app/cart/actions.ts` are the only writers.** Each reads the cookie, re-reads products fresh, applies a `cart-core` rule and writes the cookie back. Clients send slugs, sizes, line keys and quantities — never prices.
+- **Cart reads are fresh, not `use cache`d:** `getCartProducts` in `src/lib/cart.ts` deliberately bypasses the minutes-long catalogue cache so stock checks and prices are current. It lives outside `catalogue.ts` so "every catalogue export is cached" stays true.
+- **Stock is per product, not per size**, so the cap applies to a product's total across all its size lines. The cart does not reserve stock; checkout must decrement it atomically (needs the `neon-serverless` driver for a transaction).
+- **Rendering can't set cookies.** `getCart()` reconciles for display only (hiding/clamping lines with notices). Actions build on `prepareForChange`: the product being changed is fully reconciled, other lines are pruned only for permanent reasons (product deleted, size gone) and keep their quantities, so an item that is merely sold out *right now* survives unrelated changes and reappears on restock. Notices therefore say "right now", never "was removed". The header badge (`getCartCount`) counts the raw cookie to avoid a DB read on every page.
+- Money in the cart is integer cents for all arithmetic; `reconcile` (the cart's mapping layer) also returns display units (`unitPrice`, `lineTotal`, `subtotal`), so components call `formatPrice` and never divide cents.
+- **Live status messages:** use `LiveStatus` (`src/components/live-status.tsx`), which stays mounted and only changes text. Never put a `key` on a `role="status"` element — a remounted live region is not announced.
+
 ## Database conventions
 
 Follow these when extending the schema or adding queries.
@@ -61,7 +72,7 @@ Follow these when extending the schema or adding queries.
 - **Stock is a quantity, not a status.** `products.stock_quantity` is the single source of truth; the three-state `in-stock` / `low-stock` / `out-of-stock` label is derived in `src/lib/catalogue.ts` via `toStock()` against a `LOW_STOCK_AT` threshold. Do not add a status column alongside it.
 - **Taxonomy is one self-referencing table.** `categories.parent_id` points back at `categories.id`; a row with `parent_id IS NULL` is a department. Self-relations need an explicit `relationName` on both sides of `relations()` so Drizzle can tell parent from children.
 - **The UI renders against mapped types, not row types.** `src/lib/catalogue.ts` owns the `Product` / `Category` / `Stock` types the components import, and a private `toProduct()` maps DB rows onto them. Change the schema freely; absorb the difference in the mapper rather than editing components.
-- **Every exported query is cached.** `cacheComponents` is enabled, so an uncached `await` makes the whole subtree dynamic. Each query in `catalogue.ts` declares `"use cache"`, `cacheLife("minutes")` (bounded because stock rides in the same entry) and `cacheTag("products", \`product:${slug}\`)`. Mutations should invalidate with `revalidateTag`. Arguments to a cached function become part of its cache key, so pass slugs and other scalars — never whole objects.
+- **Every exported query in `src/lib/catalogue.ts` is cached.** (The cart's `getCartProducts` is the deliberate exception — see Cart.) `cacheComponents` is enabled, so an uncached `await` makes the whole subtree dynamic. Each query in `catalogue.ts` declares `"use cache"`, `cacheLife("minutes")` (bounded because stock rides in the same entry) and `cacheTag("products", \`product:${slug}\`)`. Mutations should invalidate with `revalidateTag`. Arguments to a cached function become part of its cache key, so pass slugs and other scalars — never whole objects.
 - **Ordering is explicit.** `WHERE slug IN (...)` has no ordering guarantee; `getProductsBySlugs` restores the requested order in JS. Curated homepage rows live as slug arrays in `src/lib/home-content.ts`, not as DB flags.
 
 ## Environment
