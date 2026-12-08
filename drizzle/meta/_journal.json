@@ -8,6 +8,13 @@
       "when": 1794044182776,
       "tag": "0000_quick_dust",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796759374288,
+      "tag": "0001_superb_shatterstar",
+      "breakpoints": true
     }
   ]
 }

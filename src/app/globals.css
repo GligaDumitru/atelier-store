@@ -305,6 +305,28 @@
     }
   }
 
+  /* ---------- Form fields ---------- */
+
+  /* Label above an underlined input, matching the search field */
+  .field {
+    @apply flex flex-col gap-1;
+  }
+  .field__label {
+    @apply text-micro font-medium uppercase text-muted;
+  }
+  .field__input {
+    @apply min-h-control w-full appearance-none border-b border-ink bg-transparent text-sm outline-none placeholder:text-muted;
+  }
+  .field__input:focus-visible {
+    box-shadow: 0 1px 0 0 var(--focus-ring);
+  }
+  .field__input[aria-invalid="true"] {
+    @apply border-danger;
+  }
+  .field__hint {
+    @apply text-xs text-muted;
+  }
+
   /* ---------- Borders ---------- */
 
   .rule {
