@@ -1,0 +1,142 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import { Suspense } from "react";
+import { CartLineControls } from "@/components/cart-line-controls";
+import { PageShell, ShellSkeleton } from "@/components/page-shell";
+import { getCart } from "@/lib/cart";
+import { formatPrice } from "@/lib/catalogue";
+
+export const metadata: Metadata = {
+  title: "Your bag — Atelier Store",
+  robots: { index: false, follow: false },
+};
+
+/** Prices are stored in cents; `formatPrice` takes whole currency units. */
+const money = (cents: number) => formatPrice(cents / 100);
+
+async function CartContents() {
+  // Fresh read: current prices and stock, never the cookie's say-so.
+  const { lines, itemCount, subtotalCents, notices } = await getCart();
+
+  return (
+    <>
+      {notices.length > 0 && (
+        <ul
+          role="status"
+          className="mb-6 flex flex-col gap-1 border border-ink px-4 py-3 text-sm"
+        >
+          {notices.map((notice) => (
+            <li key={notice}>{notice}</li>
+          ))}
+        </ul>
+      )}
+
+      {lines.length === 0 ? (
+        <div className="rule-strong flex flex-col items-start gap-4 pt-8">
+          <p className="text-sm text-muted">Your bag is empty.</p>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/new" className="btn btn-primary">
+              Shop new arrivals
+            </Link>
+            <Link href="/search" className="btn btn-secondary">
+              Search
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="grid items-start gap-12 lg:grid-cols-[1fr_22rem] lg:gap-16">
+          <section aria-labelledby="bag-items-title">
+            <h2 id="bag-items-title" className="sr-only">
+              Items
+            </h2>
+            <ul className="rule-strong">
+              {lines.map((line) => (
+                <li
+                  key={line.key}
+                  className="grid grid-cols-[6rem_1fr] gap-4 border-b py-6 sm:grid-cols-[8rem_1fr_auto]"
+                >
+                  <Link
+                    href={`/products/${line.slug}`}
+                    className="relative block aspect-product bg-surface"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  >
+                    {line.image && (
+                      <Image
+                        src={line.image.src}
+                        alt=""
+                        fill
+                        sizes="8rem"
+                        className="object-cover"
+                      />
+                    )}
+                  </Link>
+
+                  <div className="flex flex-col gap-1 text-sm">
+                    <Link href={`/products/${line.slug}`} className="font-medium hover:text-muted">
+                      {line.name}
+                    </Link>
+                    {line.size && (
+                      <p className="text-xs text-muted">Size {line.size}</p>
+                    )}
+                    <p className="text-xs text-muted">
+                      {money(line.unitPriceCents)} each
+                    </p>
+                    <div className="mt-3">
+                      <CartLineControls
+                        lineKey={line.key}
+                        // Two sizes of one product are separate lines, so
+                        // the size goes into every control's accessible name.
+                        name={line.size ? `${line.name}, size ${line.size}` : line.name}
+                        quantity={line.quantity}
+                        maxQuantity={line.maxQuantity}
+                      />
+                    </div>
+                  </div>
+
+                  <p className="col-start-2 text-sm font-medium tabular-nums sm:col-start-3 sm:text-right">
+                    {money(line.lineTotalCents)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section
+            aria-labelledby="summary-title"
+            className="rule-strong flex flex-col gap-4 pt-4 lg:sticky lg:top-[calc(var(--spacing-header)+2rem)]"
+          >
+            <h2 id="summary-title" className="heading-caps">
+              Summary
+            </h2>
+            <dl className="grid grid-cols-[1fr_auto] gap-y-2 text-sm">
+              <dt className="text-muted">
+                Subtotal ({itemCount} {itemCount === 1 ? "item" : "items"})
+              </dt>
+              <dd className="font-medium tabular-nums" data-testid="subtotal">
+                {money(subtotalCents)}
+              </dd>
+            </dl>
+            <p className="text-xs text-muted">
+              Shipping and taxes are calculated at checkout.
+            </p>
+            <button type="button" className="btn btn-primary btn-block" disabled>
+              Checkout — coming soon
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function CartPage() {
+  return (
+    <PageShell title="Your bag" eyebrow="Bag">
+      <Suspense fallback={<ShellSkeleton rows={3} />}>
+        <CartContents />
+      </Suspense>
+    </PageShell>
+  );
+}

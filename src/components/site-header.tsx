@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { CartCount } from "@/components/cart-count";
 import { BagIcon, SearchIcon, UserIcon } from "@/components/icons";
 import { MobileNav } from "@/components/mobile-nav";
 import { navLinks } from "@/lib/home-content";
@@ -52,8 +54,14 @@ export function SiteHeader() {
             >
               <UserIcon />
             </Link>
-            <Link href="/cart" aria-label="Shopping bag" className={`${iconLink} -mr-2`}>
+            <Link href="/cart" className={`${iconLink} relative -mr-2`}>
               <BagIcon />
+              <span className="sr-only">Shopping bag</span>
+              {/* The count reads the cart cookie; everything else here stays
+                  in the static shell. */}
+              <Suspense fallback={null}>
+                <CartCount />
+              </Suspense>
             </Link>
           </div>
         </div>
