@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI and a DB-backed catalogue (products, categories, stock) exist. No cart, orders, checkout, payment, reviews or product variants. No auth flows or pages, and Better Auth's tables are still undefined.
+Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, and email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`) exist. No cart, orders, checkout, payment, reviews or product variants. No social login, password reset, email verification or 2FA yet.
 
 ## Commands
 
@@ -13,7 +13,8 @@ Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Driz
 - `npm run typecheck` — `tsc --noEmit`
 - `npm run db:generate` / `db:migrate` / `db:push` / `db:studio` — drizzle-kit
 - `npm run db:seed` — `tsx src/db/seed.ts`, idempotent catalogue seed
-- No test runner is configured.
+- `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts` against `DATABASE_URL`; it creates and deletes its own users, but point it at a dev branch, never production.
+- `npm run auth:set-role -- <email> <customer|admin>` — the only way to change a role; also ends that user's sessions.
 
 ## Next.js version caveat
 
@@ -28,21 +29,22 @@ Auth and DB are wired together through a single chain:
 - `src/app/api/auth/[...all]/route.ts` exposes the auth instance via `toNextJsHandler(auth)`.
 - `src/lib/auth-client.ts` is the browser-side Better Auth client (uses `NEXT_PUBLIC_APP_URL` as base URL).
 
-Better Auth's tables (user, session, account, verification) are not defined yet. Auth fails at runtime until they exist — `/api/auth/*` returns 500 with `SCHEMA_MISMATCH`.
-
-Generate them into their **own file**, never straight into `src/db/schema.ts`:
+Better Auth's tables (`user`, `session`, `account`, `verification`, `rate_limit`) live in their **own generated file**, `src/db/auth-schema.ts`, re-exported from `src/db/schema.ts` so `drizzle.config.ts` still sees one entry point. Never generate into `schema.ts` — the generator overwrites the file it is pointed at. After changing auth config or plugins, regenerate with the CLI pinned to the installed version:
 
 ```sh
-npx @better-auth/cli generate --output src/db/auth-schema.ts
+npx auth@1.7.18 generate --config src/lib/auth.ts --output src/db/auth-schema.ts
 ```
 
-The Drizzle generator offers to overwrite the file it is pointed at, and `src/db/schema.ts` holds the catalogue tables. Re-export from there instead, so `drizzle.config.ts` still sees one schema entry point:
+then re-apply the hand edits noted at the top of that file (`user.role` NOT NULL + `user_role_check`), and `npm run db:generate` / `npm run db:migrate`.
 
-```ts
-export * from "./auth-schema";
-```
+### Sessions and authorization
 
-Then `npm run db:generate` and `npm run db:migrate` (not `db:push` — see Database conventions below).
+- **One data-access layer:** `src/lib/session.ts` (`server-only`) exposes `getCurrentUser()` (React-`cache`d per request), `requireUser(next)` and `requireAdmin(next)`. Nothing else calls `auth.api.getSession`. They return a narrow `SessionUser`, never the raw session or token.
+- **Session reads are never `use cache`d**, so sign-out and role changes apply on the next request. They read request headers, so callers sit inside `<Suspense>`; keep them out of layouts' top level.
+- **Every protected page, server action and route handler calls `requireUser` / `requireAdmin` itself.** Layouts don't re-run on client navigation, and `src/proxy.ts` only checks a session cookie *exists* (UX redirect, not security). `requireAdmin` 404s signed-in non-admins.
+- **Roles:** `user.role` is a Better Auth `additionalField` with `input: false` — no HTTP request can set it. Change it with `npm run auth:set-role`.
+- **Sign-in/up run in the browser** via `authClient` so requests pass through `/api/auth/*`, where rate limiting (`rate_limit` table, stricter rules on `/sign-in/email` and `/sign-up/email`) and origin checks apply. Calling `auth.api.signInEmail` from server code bypasses both.
+- **`?next=` is untrusted:** always pass it through `safeNext()` in `src/lib/redirects.ts`.
 
 `src/lib/auth.ts` pins `baseURL` and `trustedOrigins` from `BETTER_AUTH_URL`, and throws at import if neither that nor `NEXT_PUBLIC_APP_URL` is set. Without a base URL, Better Auth derives the origin from request headers and builds its trusted-origin list from that, which weakens CSRF and redirect handling.
 

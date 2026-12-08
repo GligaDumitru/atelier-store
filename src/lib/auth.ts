@@ -57,9 +57,25 @@ export const auth = betterAuth({
   // and builds its trusted-origin list from that.
   baseURL: appUrl,
   trustedOrigins,
+  user: {
+    additionalFields: {
+      // Authorization role. `input: false` keeps it out of the sign-up and
+      // update-user bodies, so no HTTP request can grant itself "admin";
+      // roles change only through `npm run auth:set-role`.
+      role: {
+        type: "string",
+        required: false,
+        defaultValue: "customer",
+        input: false,
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 12,
+    maxPasswordLength: 128,
+    // No email verification in v1, so sign-up signs the shopper straight in.
+    autoSignIn: true,
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7,
@@ -69,11 +85,20 @@ export const auth = betterAuth({
     // database lookup.
   },
   // Rate limiting otherwise only switches on when NODE_ENV === "production",
-  // which hides the 3-per-10s sign-in limit during development. Storage is
-  // in-memory, so counters are per-instance; move to `storage: "database"`
-  // once Better Auth's tables exist.
+  // which would hide the limits during development. Counters live in the
+  // `rateLimit` table so they hold across serverless instances; in-memory
+  // counters are per-instance and reset on every cold start.
+  //
+  // The limiter runs in the HTTP router, so it only covers requests to
+  // /api/auth/*. Server code calling `auth.api.signInEmail` directly bypasses
+  // it — keep sign-in and sign-up on the client (`authClient`).
   rateLimit: {
     enabled: true,
+    storage: "database",
+    customRules: {
+      "/sign-in/email": { window: 60, max: 5 },
+      "/sign-up/email": { window: 60, max: 3 },
+    },
   },
   advanced: {
     // Keyed off the origin's scheme rather than NODE_ENV, so a production
@@ -84,3 +109,8 @@ export const auth = betterAuth({
   },
   plugins: [nextCookies()],
 });
+
+export type Session = typeof auth.$Infer.Session;
+
+export const roles = ["customer", "admin"] as const;
+export type Role = (typeof roles)[number];
