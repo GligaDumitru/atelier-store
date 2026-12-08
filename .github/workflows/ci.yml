@@ -1,0 +1,78 @@
+# Checks every pull request and every push to main.
+#
+# Lint, typecheck and unit tests need no secrets and always run.
+#
+# The production build prerenders catalogue pages from the database, and the
+# database tests sign up and delete real users, so both need DATABASE_URL.
+# They run only when the repository secret `DATABASE_URL` is set — point it at
+# a Neon *dev branch*, never production. Pull requests from forks never
+# receive secrets, so those steps are skipped there rather than failing.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per branch/PR; a new push cancels the outdated run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test
+
+      - name: Note skipped database steps
+        if: env.DATABASE_URL == ''
+        run: |
+          echo "::notice title=Build and database tests skipped::Add a DATABASE_URL repository secret (a Neon dev branch) to run them."
+
+      - name: Database tests
+        if: env.DATABASE_URL != ''
+        env:
+          RUN_DB_TESTS: "1"
+        run: npx vitest run tests/auth.db.test.ts
+
+      # Better Auth refuses to run a production build on its built-in default
+      # secret, so generate a throwaway one for this run only. It never leaves
+      # the runner and signs nothing that outlives the job.
+      - name: Build
+        if: env.DATABASE_URL != ''
+        env:
+          BETTER_AUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+        run: |
+          export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
+          echo "::add-mask::$BETTER_AUTH_SECRET"
+          npm run build
