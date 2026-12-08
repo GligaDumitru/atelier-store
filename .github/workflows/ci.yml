@@ -1,0 +1,106 @@
+# Checks every pull request and every push to main.
+#
+# Lint, typecheck and unit tests need no secrets and always run.
+#
+# The production build prerenders catalogue pages from the database, and the
+# database tests sign up and delete real users, so both need DATABASE_URL.
+# They run only when the repository secret `DATABASE_URL` is set — point it at
+# a Neon *dev branch*, never production. Before them, CI migrates that
+# database to this commit's schema and seeds the catalogue, so a fresh branch
+# works and a PR that adds a migration is tested against its own schema.
+#
+# The secret is handed only to the steps that need it, never to the whole job:
+# `npm ci`, lint and the unit tests run without it. Pull requests from forks
+# never receive secrets, so the database steps skip there rather than fail.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per branch/PR; a new push cancels the outdated run. A cancelled
+  # database test leaves its users behind; the next run sweeps them up.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test
+
+      # Only reports whether the secret exists; its value goes no further.
+      - name: Check for a database
+        id: db
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Build and database tests skipped::Add a DATABASE_URL repository secret (a Neon dev branch) to run them."
+          fi
+
+      - name: Migrate database
+        if: steps.db.outputs.available == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:migrate
+
+      # Idempotent upserts, so re-running against a shared branch is safe.
+      - name: Seed catalogue
+        if: steps.db.outputs.available == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run db:seed
+
+      - name: Database tests
+        if: steps.db.outputs.available == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RUN_DB_TESTS: "1"
+        run: npx vitest run tests/auth.db.test.ts
+
+      # Better Auth refuses to run a production build on its built-in default
+      # secret, so generate a throwaway one for this run only. It never leaves
+      # the runner and signs nothing that outlives the job.
+      - name: Build
+        if: steps.db.outputs.available == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BETTER_AUTH_URL: http://localhost:3000
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+        run: |
+          export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
+          echo "::add-mask::$BETTER_AUTH_SECRET"
+          npm run build

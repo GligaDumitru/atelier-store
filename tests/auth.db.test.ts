@@ -41,6 +41,21 @@ describe.skipIf(!enabled)("Better Auth against the database", () => {
   beforeAll(async () => {
     process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
     ({ auth } = await import("@/lib/auth"));
+
+    // A cancelled CI run never reaches afterAll, so sweep up test users left
+    // by earlier runs. Only rows over an hour old: a run that is still going
+    // (another PR sharing this database) must keep its own users.
+    const { and, like, lt } = await import("drizzle-orm");
+    const { db } = await import("@/db");
+    const { user } = await import("@/db/schema");
+    await db
+      .delete(user)
+      .where(
+        and(
+          like(user.email, "auth-test+%@example.test"),
+          lt(user.createdAt, new Date(Date.now() - 60 * 60 * 1000)),
+        ),
+      );
   });
 
   afterAll(async () => {
