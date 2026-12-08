@@ -12,12 +12,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Prices are stored in cents; `formatPrice` takes whole currency units. */
-const money = (cents: number) => formatPrice(cents / 100);
-
 async function CartContents() {
   // Fresh read: current prices and stock, never the cookie's say-so.
-  const { lines, itemCount, subtotalCents, notices } = await getCart();
+  const { lines, itemCount, subtotal, notices } = await getCart();
 
   return (
     <>
@@ -26,8 +23,9 @@ async function CartContents() {
           role="status"
           className="mb-6 flex flex-col gap-1 border border-ink px-4 py-3 text-sm"
         >
-          {notices.map((notice) => (
-            <li key={notice}>{notice}</li>
+          {notices.map((notice, index) => (
+            // Two missing products produce the same text, so key by position.
+            <li key={index}>{notice}</li>
           ))}
         </ul>
       )}
@@ -81,7 +79,7 @@ async function CartContents() {
                       <p className="text-xs text-muted">Size {line.size}</p>
                     )}
                     <p className="text-xs text-muted">
-                      {money(line.unitPriceCents)} each
+                      {formatPrice(line.unitPrice)} each
                     </p>
                     <div className="mt-3">
                       <CartLineControls
@@ -96,7 +94,7 @@ async function CartContents() {
                   </div>
 
                   <p className="col-start-2 text-sm font-medium tabular-nums sm:col-start-3 sm:text-right">
-                    {money(line.lineTotalCents)}
+                    {formatPrice(line.lineTotal)}
                   </p>
                 </li>
               ))}
@@ -115,7 +113,7 @@ async function CartContents() {
                 Subtotal ({itemCount} {itemCount === 1 ? "item" : "items"})
               </dt>
               <dd className="font-medium tabular-nums" data-testid="subtotal">
-                {money(subtotalCents)}
+                {formatPrice(subtotal)}
               </dd>
             </dl>
             <p className="text-xs text-muted">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { addToCart } from "@/app/cart/actions";
+import { LiveStatus } from "@/components/live-status";
 import type { Product } from "@/lib/catalogue";
 import { initialCartState } from "@/lib/cart-state";
 
@@ -17,6 +18,16 @@ export function AddToBag({ product }: { product: Product }) {
     addToCart,
     initialCartState,
   );
+
+  // Remember which size the latest result was for, so picking another size
+  // clears "Added to bag" instead of implying the new size was added too.
+  const [resultAt, setResultAt] = useState(state.at);
+  const [resultSize, setResultSize] = useState<string | null>(null);
+  if (state.at !== resultAt) {
+    setResultAt(state.at);
+    setResultSize(size);
+  }
+  const showResult = state.at > 0 && resultSize === size;
 
   const soldOut = product.stock.status === "out-of-stock";
   const needsSize = Boolean(product.sizes?.length) && size === null;
@@ -60,21 +71,18 @@ export function AddToBag({ product }: { product: Product }) {
                 ? "Adding…"
                 : "Add to bag"}
         </button>
-        <p
-          key={state.at}
-          role="status"
-          className={`min-h-4 text-xs ${state.ok ? "text-muted" : "text-danger"}`}
-        >
-          {state.message}
-          {state.count > 0 && state.message && (
-            <>
-              {" "}
-              <Link href="/cart" className="link text-ink">
-                View bag ({state.count})
-              </Link>
-            </>
+        <div className="flex min-h-4 flex-wrap items-baseline gap-x-2 text-xs">
+          <LiveStatus
+            message={showResult ? state.message : ""}
+            at={state.at}
+            className={state.ok ? "text-muted" : "text-danger"}
+          />
+          {showResult && state.count > 0 && (
+            <Link href="/cart" className="link text-ink">
+              View bag ({state.count})
+            </Link>
           )}
-        </p>
+        </div>
       </div>
     </form>
   );

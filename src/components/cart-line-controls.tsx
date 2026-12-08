@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { removeFromCart, setCartQuantity } from "@/app/cart/actions";
+import { LiveStatus } from "@/components/live-status";
 import { initialCartState } from "@/lib/cart-state";
 
 /**
@@ -50,9 +51,9 @@ export function CartLineControls({
             value={quantity - 1}
             className={stepper}
             disabled={pending}
-            aria-label={
-              quantity === 1 ? `Remove ${name}` : `Decrease quantity of ${name}`
-            }
+            // Same name at every quantity, so it never duplicates the Remove
+            // button's name; at 1 it still removes the line server-side.
+            aria-label={`Decrease quantity of ${name}`}
           >
             −
           </button>
@@ -90,9 +91,11 @@ export function CartLineControls({
 
       {/* Success is visible in the number itself; only speak up when the
           server capped or refused the change. */}
-      <p key={latest.at} role="status" className="min-h-4 text-xs text-danger">
-        {latest.ok ? "" : latest.message}
-      </p>
+      <LiveStatus
+        message={latest.ok ? "" : latest.message}
+        at={latest.at}
+        className="min-h-4 text-xs text-danger"
+      />
     </div>
   );
 }

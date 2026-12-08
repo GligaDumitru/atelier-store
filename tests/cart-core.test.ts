@@ -9,6 +9,7 @@ import {
   MAX_LINES,
   MAX_PER_LINE,
   parseCart,
+  prepareForChange,
   reconcile,
   serializeCart,
 } from "@/lib/cart-core";
@@ -249,5 +250,48 @@ describe("reconcile", () => {
   it("reports the room each line has for the + button", () => {
     const view = reconcile(cart(["braided-belt", "85", 1], ["braided-belt", "90", 1]), catalogue(belt));
     expect(view.lines.map((line) => line.maxQuantity)).toEqual([2, 2]);
+  });
+});
+
+describe("prepareForChange", () => {
+  const catalogue = (...items: CartProduct[]) => new Map(items.map((item) => [item.slug, item]));
+
+  it("keeps another product's line that is only sold out right now", () => {
+    const start = cart(["silk-scarf", null, 1], ["woven-leather-tote", null, 1]);
+    const prepared = prepareForChange(start, catalogue(scarf, product()), "woven-leather-tote");
+    expect(prepared).toEqual(start);
+  });
+
+  it("leaves other products' quantities alone even above current stock", () => {
+    const start = cart(["top-handle-bag", null, 5], ["woven-leather-tote", null, 1]);
+    expect(prepareForChange(start, catalogue(bag, product()), "woven-leather-tote")).toEqual(start);
+  });
+
+  it("prunes lines whose product was deleted or whose size is gone", () => {
+    const start = cart(["gone-product", null, 1], ["braided-belt", "75", 1], ["woven-leather-tote", null, 1]);
+    expect(prepareForChange(start, catalogue(belt, product()), "woven-leather-tote")).toEqual(
+      cart(["woven-leather-tote", null, 1]),
+    );
+  });
+
+  it("fully reconciles the product being changed", () => {
+    const start = cart(["braided-belt", "85", 3], ["silk-scarf", null, 1]);
+    const lowBelt = { ...belt, stockQuantity: 1 };
+    expect(prepareForChange(start, catalogue(lowBelt, scarf), "braided-belt")).toEqual(
+      cart(["braided-belt", "85", 1], ["silk-scarf", null, 1]),
+    );
+  });
+
+  it("with no target only prunes permanent problems", () => {
+    const start = cart(["gone-product", null, 1], ["silk-scarf", null, 2]);
+    expect(prepareForChange(start, catalogue(scarf), null)).toEqual(cart(["silk-scarf", null, 2]));
+  });
+});
+
+describe("display prices", () => {
+  it("maps cents to display units in the view", () => {
+    const view = reconcile(cart(["woven-leather-tote", null, 2]), new Map([["woven-leather-tote", product()]]));
+    expect(view.lines[0]).toMatchObject({ unitPrice: 1650, lineTotal: 3300 });
+    expect(view.subtotal).toBe(3300);
   });
 });

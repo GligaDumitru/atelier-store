@@ -25,6 +25,7 @@ const catalogue: CartProduct[] = [
   { slug: "woven-leather-tote", name: "Woven Leather Tote", priceCents: 165000, stockQuantity: 20, sizes: null },
   { slug: "top-handle-bag", name: "Top-Handle Bag", priceCents: 98000, stockQuantity: 2, sizes: null },
   { slug: "braided-belt", name: "Braided Belt", priceCents: 42000, stockQuantity: 3, sizes: ["85", "90"] },
+  { slug: "silk-scarf", name: "Silk Scarf", priceCents: 38000, stockQuantity: 0, sizes: null },
 ];
 
 const form = (fields: Record<string, string>) => {
@@ -106,4 +107,40 @@ describe("cart actions", () => {
     expect(state).toMatchObject({ ok: true, count: 0 });
     expect(jar.has("cart")).toBe(false);
   });
+
+  it("doesn't delete a line that is only sold out right now when changing another", async () => {
+    jar.set("cart", JSON.stringify({ v: 1, lines: [{ s: "silk-scarf", z: null, q: 1 }] }));
+    const state = await addToCart(initialCartState, form({ slug: "woven-leather-tote", size: "" }));
+    expect(state.ok).toBe(true);
+    expect(stored().lines).toEqual([
+      { s: "silk-scarf", z: null, q: 1 },
+      { s: "woven-leather-tote", z: null, q: 1 },
+    ]);
+  });
+
+  it("answers inline instead of throwing when the database read fails", async () => {
+    jar.set("cart", JSON.stringify({ v: 1, lines: [{ s: "woven-leather-tote", z: null, q: 1 }] }));
+    const before = jar.get("cart");
+    getCartProducts.mockRejectedValue(new Error("neon timeout"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const added = await addToCart(initialCartState, form({ slug: "woven-leather-tote", size: "" }));
+    const updated = await setCartQuantity(initialCartState, form({ key: "woven-leather-tote|", quantity: "2" }));
+
+    expect(added).toMatchObject({ ok: false, message: "Something went wrong. Try again.", count: 1 });
+    expect(updated).toMatchObject({ ok: false, message: "Something went wrong. Try again." });
+    expect(jar.get("cart")).toBe(before);
+    errors.mockRestore();
+  });
+
+  it("still removes a line when the database read fails", async () => {
+    jar.set("cart", JSON.stringify({ v: 1, lines: [{ s: "woven-leather-tote", z: null, q: 1 }] }));
+    getCartProducts.mockRejectedValue(new Error("neon timeout"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const state = await removeFromCart(initialCartState, form({ key: "woven-leather-tote|" }));
+    expect(state).toMatchObject({ ok: true, count: 0 });
+    expect(jar.has("cart")).toBe(false);
+    errors.mockRestore();
+  });
 });
+

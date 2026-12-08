@@ -1,23 +1,29 @@
 "use server";
 
 // The only code that changes the cart. Each action reads the cookie, re-reads
-// the products involved fresh from the database, applies a pure rule from
-// cart-core.ts, and writes the cookie back. The client sends a slug, a size,
-// a line key or a quantity — never a price, which always comes from the DB.
+// the products in the bag fresh from the database, applies a pure rule from
+// cart-core.ts, and writes the cookie back. The client sends a slug, a size, a
+// line key or a quantity — never a price, which always comes from the DB.
+//
+// Other lines keep their quantities: a product that is sold out *right now*
+// is hidden on /cart but not deleted, so it comes back on restock. Lines whose
+// product was deleted or whose size is gone are pruned (see prepareForChange).
 
 import {
   type Cart,
+  type CartProduct,
   type CartResult,
   applyAdd,
   applyRemove,
   applySetQuantity,
   itemCount,
-  reconcile,
+  prepareForChange,
 } from "@/lib/cart-core";
 import { getCartProducts, readCartCookie, writeCartCookie } from "@/lib/cart";
 import type { CartActionState } from "@/lib/cart-state";
 
 const MAX_FIELD = 120;
+const UNAVAILABLE = "Something went wrong. Try again.";
 
 const field = (formData: FormData, name: string): string | null => {
   const value = formData.get(name);
@@ -31,14 +37,32 @@ const intField = (formData: FormData, name: string): number | null => {
   return Number(raw.trim());
 };
 
-/** Reconciles against fresh stock first, so stale lines never get saved. */
-async function loadCart(extraSlugs: string[] = []) {
+/** The slug part of a line key (`slug|size`). */
+const slugOf = (key: string) => key.split("|")[0];
+
+/**
+ * The cookie's cart ready for a change to `slug` (see `prepareForChange`),
+ * plus that product, from one fresh read of every product in the bag.
+ * `null` when the database read fails, so the action can answer inline
+ * instead of throwing to the page's error boundary.
+ */
+async function loadFor(
+  slug: string | null,
+): Promise<{ cart: Cart; product: CartProduct | undefined } | null> {
   const raw = await readCartCookie();
-  const products = await getCartProducts([
-    ...raw.lines.map((line) => line.slug),
-    ...extraSlugs,
-  ]);
-  return { cart: reconcile(raw, products).cart, products };
+  try {
+    const products = await getCartProducts([
+      ...raw.lines.map((line) => line.slug),
+      ...(slug ? [slug] : []),
+    ]);
+    return {
+      cart: prepareForChange(raw, products, slug),
+      product: slug ? products.get(slug) : undefined,
+    };
+  } catch (error) {
+    console.error("[cart] product read failed", error);
+    return null;
+  }
 }
 
 async function save(result: CartResult): Promise<CartActionState> {
@@ -53,16 +77,20 @@ const toState = (cart: Cart, ok: boolean, message: string): CartActionState => (
   at: Date.now(),
 });
 
+const failure = async (message: string): Promise<CartActionState> =>
+  toState(await readCartCookie(), false, message);
+
 export async function addToCart(
   _previous: CartActionState,
   formData: FormData,
 ): Promise<CartActionState> {
   const slug = field(formData, "slug");
   const size = field(formData, "size") || null;
-  if (!slug) return toState({ lines: [] }, false, "Something went wrong. Try again.");
+  if (!slug) return failure(UNAVAILABLE);
 
-  const { cart, products } = await loadCart([slug]);
-  return save(applyAdd(cart, products.get(slug), size, 1));
+  const loaded = await loadFor(slug);
+  if (!loaded) return failure(UNAVAILABLE);
+  return save(applyAdd(loaded.cart, loaded.product, size, 1));
 }
 
 export async function setCartQuantity(
@@ -71,13 +99,11 @@ export async function setCartQuantity(
 ): Promise<CartActionState> {
   const key = field(formData, "key");
   const quantity = intField(formData, "quantity");
-  const { cart, products } = await loadCart();
-  if (!key || quantity === null) {
-    return toState(cart, false, "Choose a whole number.");
-  }
+  if (!key || quantity === null) return failure("Choose a whole number.");
 
-  const slug = key.split("|")[0];
-  return save(applySetQuantity(cart, products.get(slug), key, quantity));
+  const loaded = await loadFor(slugOf(key));
+  if (!loaded) return failure(UNAVAILABLE);
+  return save(applySetQuantity(loaded.cart, loaded.product, key, quantity));
 }
 
 export async function removeFromCart(
@@ -85,7 +111,10 @@ export async function removeFromCart(
   formData: FormData,
 ): Promise<CartActionState> {
   const key = field(formData, "key");
-  const { cart } = await loadCart();
-  if (!key) return toState(cart, false, "That item is no longer in your bag.");
-  return save(applyRemove(cart, key));
+  if (!key) return failure("That item is no longer in your bag.");
+
+  // Removing needs no product data, so if the read fails still remove the
+  // line from the cookie as it is rather than refusing.
+  const loaded = await loadFor(null);
+  return save(applyRemove(loaded?.cart ?? (await readCartCookie()), key));
 }

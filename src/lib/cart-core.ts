@@ -46,6 +46,9 @@ export type CartViewLine = {
   quantity: number;
   unitPriceCents: number;
   lineTotalCents: number;
+  /** Display units (dollars), mapped here so components never divide cents. */
+  unitPrice: number;
+  lineTotal: number;
   /** Most this line can hold, given stock already used by the product's other lines. */
   maxQuantity: number;
   image?: { src: string; alt: string };
@@ -57,6 +60,8 @@ export type CartView = {
   lines: CartViewLine[];
   itemCount: number;
   subtotalCents: number;
+  /** Display units (dollars). */
+  subtotal: number;
   /** Changes made while reconciling, to tell the shopper about. */
   notices: string[];
 };
@@ -329,6 +334,8 @@ export function reconcile(
     quantity: line.quantity,
     unitPriceCents: product.priceCents,
     lineTotalCents: product.priceCents * line.quantity,
+    unitPrice: product.priceCents / 100,
+    lineTotal: (product.priceCents * line.quantity) / 100,
     maxQuantity: Math.min(
       MAX_PER_LINE,
       line.quantity + product.stockQuantity - (used.get(product.slug) ?? 0),
@@ -336,11 +343,52 @@ export function reconcile(
     ...(product.image ? { image: product.image } : {}),
   }));
 
+  const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   return {
     cart: { lines: kept.map(({ line }) => line) },
     lines,
     itemCount: lines.reduce((sum, line) => sum + line.quantity, 0),
-    subtotalCents: lines.reduce((sum, line) => sum + line.lineTotalCents, 0),
+    subtotalCents,
+    subtotal: subtotalCents / 100,
     notices,
+  };
+}
+
+/**
+ * The cart a cart action should build on before applying its change.
+ *
+ * - Lines of `slug` (the product being changed) are fully reconciled against
+ *   fresh stock.
+ * - Other lines are pruned only for *permanent* reasons: the product no
+ *   longer exists, or the size is no longer offered. Their quantities are
+ *   left alone, so a product that is merely sold out right now stays saved
+ *   and reappears on restock instead of being silently deleted by an
+ *   unrelated change.
+ *
+ * `products` must hold every product in the cart; a slug missing from it is
+ * treated as deleted.
+ */
+export function prepareForChange(
+  cart: Cart,
+  products: ReadonlyMap<string, CartProduct>,
+  slug: string | null,
+): Cart {
+  const own = slug
+    ? reconcile(
+        { lines: cart.lines.filter((line) => line.slug === slug) },
+        products,
+      ).cart.lines
+    : [];
+  const ownByKey = new Map(own.map((line) => [keyOf(line), line]));
+
+  return {
+    lines: cart.lines.flatMap((line) => {
+      if (line.slug === slug) {
+        const next = ownByKey.get(keyOf(line));
+        return next ? [next] : [];
+      }
+      const product = products.get(line.slug);
+      return product && !sizeError(product, line.size) ? [line] : [];
+    }),
   };
 }
