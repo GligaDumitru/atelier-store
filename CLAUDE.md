@@ -28,7 +28,21 @@ Auth and DB are wired together through a single chain:
 - `src/app/api/auth/[...all]/route.ts` exposes the auth instance via `toNextJsHandler(auth)`.
 - `src/lib/auth-client.ts` is the browser-side Better Auth client (uses `NEXT_PUBLIC_APP_URL` as base URL).
 
-Better Auth's tables (user, session, account, verification) are not defined yet. Generate them with `npx @better-auth/cli generate` into `src/db/schema.ts`, then `npm run db:generate` and `npm run db:migrate` (not `db:push` — see Database conventions below). Auth will fail at runtime until that is done.
+Better Auth's tables (user, session, account, verification) are not defined yet. Auth fails at runtime until they exist — `/api/auth/*` returns 500 with `SCHEMA_MISMATCH`.
+
+Generate them into their **own file**, never straight into `src/db/schema.ts`:
+
+```sh
+npx @better-auth/cli generate --output src/db/auth-schema.ts
+```
+
+The Drizzle generator offers to overwrite the file it is pointed at, and `src/db/schema.ts` holds the catalogue tables. Re-export from there instead, so `drizzle.config.ts` still sees one schema entry point:
+
+```ts
+export * from "./auth-schema";
+```
+
+Then `npm run db:generate` and `npm run db:migrate` (not `db:push` — see Database conventions below).
 
 `src/lib/auth.ts` pins `baseURL` and `trustedOrigins` from `BETTER_AUTH_URL`, and throws at import if neither that nor `NEXT_PUBLIC_APP_URL` is set. Without a base URL, Better Auth derives the origin from request headers and builds its trusted-origin list from that, which weakens CSRF and redirect handling.
 
