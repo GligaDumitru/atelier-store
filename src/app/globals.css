@@ -276,6 +276,35 @@
     @apply font-bold text-ink uppercase;
   }
 
+  /* ---------- Search ---------- */
+
+  /* Underlined, borderless field; the underline thickens on focus instead of
+     drawing a box outline around it. */
+  .search-input {
+    @apply min-h-control w-full appearance-none bg-transparent pr-10 pl-8 text-lg font-light outline-none placeholder:text-muted md:text-xl;
+  }
+  .search-input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  form[role="search"]:has(.search-input:focus-visible) {
+    box-shadow: 0 1px 0 0 var(--focus-ring);
+  }
+
+  /* Thin bar along the underline while results load */
+  .search-progress {
+    @apply pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left bg-ink opacity-0;
+  }
+  .search-progress[data-pending] {
+    @apply opacity-100;
+    animation: search-progress 900ms var(--ease-standard) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .search-progress[data-pending] {
+      animation: none;
+      @apply opacity-40;
+    }
+  }
+
   /* ---------- Borders ---------- */
 
   .rule {
@@ -292,5 +321,15 @@
   .option[aria-pressed="true"],
   .option[aria-current="true"] {
     @apply border-ink;
+  }
+}
+
+@keyframes search-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
   }
 }

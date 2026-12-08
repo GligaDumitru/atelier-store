@@ -6,7 +6,18 @@
 // `cacheComponents` is on — an uncached await here would make the whole
 // subtree dynamic on every request.
 
-import { eq, inArray, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
@@ -27,6 +38,19 @@ export type Category = {
   label: string;
   /** Top-level department the category hangs off, used for breadcrumbs. */
   department: Department;
+};
+
+/** A browsable collection: a department or one of its categories. */
+export type CategoryCollection = {
+  slug: string;
+  label: string;
+  /** Department above a leaf category; absent on a department itself. */
+  parent?: Department;
+  /**
+   * Every leaf category in the department, so a leaf page can offer its
+   * siblings. Empty for a department with no categories.
+   */
+  departmentCategories: Department[];
 };
 
 export type ProductImage = {
@@ -204,6 +228,101 @@ export async function getRelatedProducts(
   return getProductsBySlugs(rows.map((row) => row.slug));
 }
 
+/**
+ * The most recently added products, newest first. `id` breaks ties so rows
+ * inserted in the same instant still come back in a stable order.
+ */
+export async function getNewArrivals(limit = 24): Promise<Product[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("products");
+
+  const rows = await db.query.products.findMany({
+    ...productSelection,
+    orderBy: [desc(products.createdAt), desc(products.id)],
+    limit,
+  });
+
+  return rows.map(toProduct);
+}
+
+/** A department or category by slug, with its parent and children. */
+export async function getCategory(
+  slug: string,
+): Promise<CategoryCollection | undefined> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("categories", `category:${slug}`);
+
+  const row = await db.query.categories.findFirst({
+    columns: { slug: true, name: true },
+    where: eq(categories.slug, slug),
+    with: {
+      parent: {
+        columns: { slug: true, name: true },
+        with: {
+          children: {
+            columns: { slug: true, name: true },
+            orderBy: categories.id,
+          },
+        },
+      },
+      children: {
+        columns: { slug: true, name: true },
+        orderBy: categories.id,
+      },
+    },
+  });
+  if (!row) return undefined;
+
+  const toLink = (category: { slug: string; name: string }): Department => ({
+    label: category.name,
+    href: `/${category.slug}`,
+  });
+
+  return {
+    slug: row.slug,
+    label: row.name,
+    ...(row.parent ? { parent: toLink(row.parent) } : {}),
+    departmentCategories: (row.parent?.children ?? row.children).map(toLink),
+  };
+}
+
+/**
+ * Products filed under a category, or under any child of a department,
+ * newest first.
+ */
+export async function getCategoryProducts(slug: string): Promise<Product[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("products", "categories", `category:${slug}`);
+
+  const parents = alias(categories, "parents");
+  const rows = await db
+    .select({ slug: products.slug })
+    .from(products)
+    .innerJoin(categories, eq(products.categoryId, categories.id))
+    .leftJoin(parents, eq(categories.parentId, parents.id))
+    .where(or(eq(categories.slug, slug), eq(parents.slug, slug)))
+    .orderBy(desc(products.createdAt), desc(products.id));
+
+  return getProductsBySlugs(rows.map((row) => row.slug));
+}
+
+/** Every category slug, departments included, for `generateStaticParams`. */
+export async function getAllCategorySlugs(): Promise<string[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("categories");
+
+  const rows = await db
+    .select({ slug: categories.slug })
+    .from(categories)
+    .orderBy(categories.id);
+
+  return rows.map((row) => row.slug);
+}
+
 /** Every slug, for `generateStaticParams`. */
 export async function getAllProductSlugs(): Promise<string[]> {
   "use cache";
@@ -216,6 +335,141 @@ export async function getAllProductSlugs(): Promise<string[]> {
     .orderBy(products.id);
 
   return rows.map((row) => row.slug);
+}
+
+export const searchSorts = [
+  { value: "relevance", label: "Relevance" },
+  { value: "newest", label: "Newest" },
+  { value: "price-asc", label: "Price, low to high" },
+  { value: "price-desc", label: "Price, high to low" },
+] as const;
+
+export type SearchSort = (typeof searchSorts)[number]["value"];
+
+export const isSearchSort = (value: unknown): value is SearchSort =>
+  searchSorts.some((sort) => sort.value === value);
+
+/** A department that has matches for the current query, with its count. */
+export type SearchFacet = { slug: string; label: string; count: number };
+
+export type SearchResults = {
+  /** Matches, narrowed to `department` when one was asked for. */
+  products: Product[];
+  /** Every department with matches, counted before narrowing. */
+  departments: SearchFacet[];
+};
+
+/** Longer queries are trimmed; each term is an extra `AND` clause. */
+const MAX_SEARCH_TERMS = 6;
+const MAX_SEARCH_RESULTS = 48;
+
+/** Lower-cased, de-duplicated search terms. Exported so the page agrees. */
+export const toSearchTerms = (query: string): string[] => [
+  ...new Set(
+    query
+      .toLowerCase()
+      .split(/\s+/)
+      .map((term) => term.trim())
+      .filter(Boolean),
+  ),
+].slice(0, MAX_SEARCH_TERMS);
+
+/** Escape `LIKE` wildcards so "50%" means a literal percent sign. */
+const toContainsPattern = (term: string) =>
+  `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+
+/**
+ * Products matching every term somewhere in their name, merchandising tag,
+ * category, department, description or details.
+ *
+ * Relevance weights where a term landed — name beats category beats tag beats
+ * copy — with newest first as the tie-break. Department counts are taken over
+ * the whole match set so the facet list does not collapse once one is picked.
+ */
+export async function searchProducts(
+  query: string,
+  sort: SearchSort = "relevance",
+  department?: string,
+): Promise<SearchResults> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("products", "categories");
+
+  const terms = toSearchTerms(query);
+  if (terms.length === 0) return { products: [], departments: [] };
+
+  const parents = alias(categories, "parents");
+  const detailsText = sql`array_to_string(${products.details}, ' ')`;
+
+  const matches: SQL[] = [];
+  const scores: SQL[] = [];
+  for (const term of terms) {
+    const pattern = toContainsPattern(term);
+    const inName = ilike(products.name, pattern);
+    const inCategory = or(
+      ilike(categories.name, pattern),
+      ilike(parents.name, pattern),
+    )!;
+    const inTag = ilike(products.tag, pattern);
+    matches.push(
+      or(
+        inName,
+        inCategory,
+        inTag,
+        ilike(products.description, pattern),
+        sql`${detailsText} ilike ${pattern}`,
+      )!,
+    );
+    scores.push(
+      sql`case when ${inName} then 8 when ${inCategory} then 4 when ${inTag} then 2 else 1 end`,
+    );
+  }
+  const score = sql<number>`(${sql.join(scores, sql` + `)})`;
+
+  const ordering = {
+    relevance: [desc(score), desc(products.createdAt)],
+    newest: [desc(products.createdAt)],
+    "price-asc": [asc(products.priceCents)],
+    "price-desc": [desc(products.priceCents)],
+  }[sort];
+
+  const rows = await db
+    .select({
+      slug: products.slug,
+      // A leaf category's department is its parent; a product filed straight
+      // under a department belongs to that department.
+      departmentSlug: sql<string>`coalesce(${parents.slug}, ${categories.slug})`,
+      departmentName: sql<string>`coalesce(${parents.name}, ${categories.name})`,
+    })
+    .from(products)
+    .innerJoin(categories, eq(products.categoryId, categories.id))
+    .leftJoin(parents, eq(categories.parentId, parents.id))
+    .where(and(...matches))
+    .orderBy(...ordering, desc(products.id))
+    .limit(MAX_SEARCH_RESULTS);
+
+  const facets = new Map<string, SearchFacet>();
+  for (const row of rows) {
+    const facet = facets.get(row.departmentSlug) ?? {
+      slug: row.departmentSlug,
+      label: row.departmentName,
+      count: 0,
+    };
+    facet.count += 1;
+    facets.set(row.departmentSlug, facet);
+  }
+
+  const narrowed =
+    department && facets.has(department)
+      ? rows.filter((row) => row.departmentSlug === department)
+      : rows;
+
+  return {
+    products: await getProductsBySlugs(narrowed.map((row) => row.slug)),
+    departments: [...facets.values()].sort((a, b) =>
+      a.label.localeCompare(b.label),
+    ),
+  };
 }
 
 export const stockLabel = ({ status, remaining }: Stock) => {
