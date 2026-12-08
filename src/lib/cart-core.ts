@@ -13,8 +13,11 @@ export const MAX_PER_LINE = 10;
 
 const COOKIE_VERSION = 1;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MAX_SLUG_LENGTH = 100;
-const MAX_SIZE_LENGTH = 20;
+/** Longest slug / size a cart line may hold; `parseCart` drops longer ones. */
+export const MAX_SLUG_LENGTH = 100;
+export const MAX_SIZE_LENGTH = 20;
+/** Longest line key (`slug|size`), so form fields accept every valid line. */
+export const MAX_KEY_LENGTH = MAX_SLUG_LENGTH + 1 + MAX_SIZE_LENGTH;
 
 export type CartLine = {
   slug: string;
@@ -179,6 +182,14 @@ export function applyAdd(
 ): CartResult {
   if (!product) return fail(cart, "This product is no longer available.");
   if (!isQuantity(quantity)) return fail(cart, "Choose a quantity of at least 1.");
+  // Never save a line that parseCart would drop on the next read.
+  if (
+    product.slug.length > MAX_SLUG_LENGTH ||
+    !SLUG_PATTERN.test(product.slug) ||
+    (size !== null && (!size || size.length > MAX_SIZE_LENGTH))
+  ) {
+    return fail(cart, "This item can't be added to your bag.");
+  }
 
   const invalidSize = sizeError(product, size);
   if (invalidSize) return fail(cart, invalidSize);

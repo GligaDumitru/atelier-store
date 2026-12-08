@@ -17,22 +17,29 @@ import {
   applyRemove,
   applySetQuantity,
   itemCount,
+  MAX_KEY_LENGTH,
+  MAX_SIZE_LENGTH,
+  MAX_SLUG_LENGTH,
   prepareForChange,
 } from "@/lib/cart-core";
 import { getCartProducts, readCartCookie, writeCartCookie } from "@/lib/cart";
 import type { CartActionState } from "@/lib/cart-state";
 
-const MAX_FIELD = 120;
 const UNAVAILABLE = "Something went wrong. Try again.";
 
-const field = (formData: FormData, name: string): string | null => {
+/**
+ * A string form field no longer than `max`, else null. Limits come from
+ * cart-core, so every line the cookie can hold can also be changed or
+ * removed through these forms.
+ */
+const field = (formData: FormData, name: string, max: number): string | null => {
   const value = formData.get(name);
-  return typeof value === "string" && value.length <= MAX_FIELD ? value : null;
+  return typeof value === "string" && value.length <= max ? value : null;
 };
 
 /** A whole number from a form field, or null. Bounds are enforced later. */
 const intField = (formData: FormData, name: string): number | null => {
-  const raw = field(formData, name);
+  const raw = field(formData, name, 8);
   if (raw === null || !/^-?\d{1,3}$/.test(raw.trim())) return null;
   return Number(raw.trim());
 };
@@ -84,8 +91,8 @@ export async function addToCart(
   _previous: CartActionState,
   formData: FormData,
 ): Promise<CartActionState> {
-  const slug = field(formData, "slug");
-  const size = field(formData, "size") || null;
+  const slug = field(formData, "slug", MAX_SLUG_LENGTH);
+  const size = field(formData, "size", MAX_SIZE_LENGTH) || null;
   if (!slug) return failure(UNAVAILABLE);
 
   const loaded = await loadFor(slug);
@@ -97,7 +104,7 @@ export async function setCartQuantity(
   _previous: CartActionState,
   formData: FormData,
 ): Promise<CartActionState> {
-  const key = field(formData, "key");
+  const key = field(formData, "key", MAX_KEY_LENGTH);
   const quantity = intField(formData, "quantity");
   if (!key || quantity === null) return failure("Choose a whole number.");
 
@@ -110,7 +117,7 @@ export async function removeFromCart(
   _previous: CartActionState,
   formData: FormData,
 ): Promise<CartActionState> {
-  const key = field(formData, "key");
+  const key = field(formData, "key", MAX_KEY_LENGTH);
   if (!key) return failure("That item is no longer in your bag.");
 
   // Removing needs no product data, so if the read fails still remove the

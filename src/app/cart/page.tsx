@@ -108,7 +108,13 @@ async function CartContents() {
             <h2 id="summary-title" className="heading-caps">
               Summary
             </h2>
-            <dl className="grid grid-cols-[1fr_auto] gap-y-2 text-sm">
+            {/* Live, so removing a line (whose own status region goes with
+                it) still announces the new subtotal. */}
+            <dl
+              className="grid grid-cols-[1fr_auto] gap-y-2 text-sm"
+              aria-live="polite"
+              aria-atomic="true"
+            >
               <dt className="text-muted">
                 Subtotal ({itemCount} {itemCount === 1 ? "item" : "items"})
               </dt>

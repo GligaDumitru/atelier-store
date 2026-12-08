@@ -485,9 +485,22 @@ export const stockLabel = ({ status, remaining }: Stock) => {
   }
 };
 
+const wholeDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+const withCents = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/**
+ * "$1,650" for whole amounts (the house style), "$19.50" when there are
+ * cents. Never rounds cents away, or a $19.50 unit price would read "$20"
+ * beside a correct $39 line total.
+ */
 export const formatPrice = (price: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(price);
+  (Number.isInteger(price) ? wholeDollars : withCents).format(price);

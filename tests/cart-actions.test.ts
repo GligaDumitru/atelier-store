@@ -142,5 +142,21 @@ describe("cart actions", () => {
     expect(jar.has("cart")).toBe(false);
     errors.mockRestore();
   });
+
+  it("can change and remove a line at the maximum key length", async () => {
+    const slug = "a".repeat(100);
+    const size = "s".repeat(20);
+    catalogue.push({ slug, name: "Edge", priceCents: 1000, stockQuantity: 5, sizes: [size] });
+    try {
+      expect((await addToCart(initialCartState, form({ slug, size }))).ok).toBe(true);
+      const key = `${slug}|${size}`;
+      expect((await setCartQuantity(initialCartState, form({ key, quantity: "2" }))).ok).toBe(true);
+      expect(stored().lines[0].q).toBe(2);
+      expect((await removeFromCart(initialCartState, form({ key }))).ok).toBe(true);
+      expect(jar.has("cart")).toBe(false);
+    } finally {
+      catalogue.pop();
+    }
+  });
 });
 

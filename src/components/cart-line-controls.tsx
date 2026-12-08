@@ -89,12 +89,19 @@ export function CartLineControls({
         </form>
       </div>
 
-      {/* Success is visible in the number itself; only speak up when the
-          server capped or refused the change. */}
+      {/* Sighted shoppers see the new number; screen readers hear it here
+          (visually hidden on success). Refusals and caps stay visible. The
+          element stays mounted — LiveStatus only changes its text. */}
       <LiveStatus
-        message={latest.ok ? "" : latest.message}
+        message={
+          !latest.at
+            ? ""
+            : latest.ok
+              ? `Quantity of ${name} is now ${quantity}.`
+              : latest.message
+        }
         at={latest.at}
-        className="min-h-4 text-xs text-danger"
+        className={latest.ok ? "sr-only" : "min-h-4 text-xs text-danger"}
       />
     </div>
   );

@@ -6,6 +6,7 @@ import {
   type Cart,
   type CartProduct,
   lineKey,
+  MAX_KEY_LENGTH,
   MAX_LINES,
   MAX_PER_LINE,
   parseCart,
@@ -285,6 +286,23 @@ describe("prepareForChange", () => {
   it("with no target only prunes permanent problems", () => {
     const start = cart(["gone-product", null, 1], ["silk-scarf", null, 2]);
     expect(prepareForChange(start, catalogue(scarf), null)).toEqual(cart(["silk-scarf", null, 2]));
+  });
+});
+
+describe("line limits", () => {
+  it("refuses to save a line that parseCart would drop", () => {
+    const longSlug = product({ slug: "a".repeat(101) });
+    expect(applyAdd({ lines: [] }, longSlug, null).ok).toBe(false);
+    const longSize = product({ sizes: ["x".repeat(21)] });
+    expect(applyAdd({ lines: [] }, longSize, "x".repeat(21)).ok).toBe(false);
+  });
+
+  it("round-trips a line at the maximum lengths", () => {
+    const edge = product({ slug: "a".repeat(100), sizes: ["s".repeat(20)] });
+    const added = applyAdd({ lines: [] }, edge, "s".repeat(20));
+    expect(added.ok).toBe(true);
+    expect(parseCart(serializeCart(added.cart))).toEqual(added.cart);
+    expect(lineKey("a".repeat(100), "s".repeat(20))).toHaveLength(MAX_KEY_LENGTH);
   });
 });
 
