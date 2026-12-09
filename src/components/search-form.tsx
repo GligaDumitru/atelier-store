@@ -4,6 +4,7 @@ import Form from "next/form";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CloseIcon, SearchIcon } from "@/components/icons";
+import { MAX_SEARCH_QUERY } from "@/lib/search-limits";
 
 /** Wait this long after the last keystroke before searching. */
 const DEBOUNCE_MS = 300;
@@ -79,6 +80,7 @@ export function SearchForm() {
         ref={inputRef}
         id="search-query"
         name="q"
+        maxLength={MAX_SEARCH_QUERY}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -137,6 +139,7 @@ export function SearchFormFallback() {
       <input
         id="search-query"
         name="q"
+        maxLength={MAX_SEARCH_QUERY}
         type="search"
         placeholder="Search bags, knitwear, leather…"
         autoComplete="off"

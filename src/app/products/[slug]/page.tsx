@@ -148,7 +148,7 @@ async function ProductDetail({ params }: { params: Params }) {
           <div className="rule pt-4">
             <h2 className="heading-caps">Shipping &amp; returns</h2>
             <p className="mt-3 max-w-prose text-xs text-muted">
-              Complimentary shipping on orders over $200. Return any unworn
+              Complimentary shipping on every order. Return any unworn
               piece within 30 days, free of charge.
             </p>
           </div>

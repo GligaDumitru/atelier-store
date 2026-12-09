@@ -22,6 +22,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { categories, products } from "@/db/schema";
+import { toContainsPattern } from "@/lib/like-pattern";
 import { type Stock, toStock } from "@/lib/stock";
 
 export { type Stock, type StockStatus, stockLabel, toStock } from "@/lib/stock";
@@ -342,6 +343,11 @@ export type SearchResults = {
   products: Product[];
   /** Every department with matches, counted before narrowing. */
   departments: SearchFacet[];
+  /**
+   * All matches (in `department` when one was asked for), which can exceed
+   * `products.length`: only the first MAX_SEARCH_RESULTS are returned.
+   */
+  matchCount: number;
 };
 
 /** Longer queries are trimmed; each term is an extra `AND` clause. */
@@ -358,10 +364,6 @@ export const toSearchTerms = (query: string): string[] => [
       .filter(Boolean),
   ),
 ].slice(0, MAX_SEARCH_TERMS);
-
-/** Escape `LIKE` wildcards so "50%" means a literal percent sign. */
-const toContainsPattern = (term: string) =>
-  `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 
 /**
  * Products matching every term somewhere in their name, merchandising tag,
@@ -381,7 +383,7 @@ export async function searchProducts(
   cacheTag("products", "categories");
 
   const terms = toSearchTerms(query);
-  if (terms.length === 0) return { products: [], departments: [] };
+  if (terms.length === 0) return { products: [], departments: [], matchCount: 0 };
 
   const parents = alias(categories, "parents");
   const detailsText = sql`array_to_string(${products.details}, ' ')`;
@@ -418,42 +420,46 @@ export async function searchProducts(
     "price-desc": [desc(products.priceCents)],
   }[sort];
 
-  const rows = await db
+  // A leaf category's department is its parent; a product filed straight
+  // under a department belongs to that department.
+  const departmentSlug = sql<string>`coalesce(${parents.slug}, ${categories.slug})`;
+  const departmentName = sql<string>`coalesce(${parents.name}, ${categories.name})`;
+
+  // Facets count the whole match set, not just the page of results shown.
+  const facetRows = await db
     .select({
-      slug: products.slug,
-      // A leaf category's department is its parent; a product filed straight
-      // under a department belongs to that department.
-      departmentSlug: sql<string>`coalesce(${parents.slug}, ${categories.slug})`,
-      departmentName: sql<string>`coalesce(${parents.name}, ${categories.name})`,
+      slug: departmentSlug,
+      label: departmentName,
+      count: sql<number>`count(*)::int`,
     })
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
     .leftJoin(parents, eq(categories.parentId, parents.id))
     .where(and(...matches))
+    .groupBy(departmentSlug, departmentName);
+  const facets = facetRows.map((row) => ({ ...row, count: Number(row.count) }));
+
+  const active = department
+    ? facets.find((facet) => facet.slug === department)
+    : undefined;
+  const matchCount = active
+    ? active.count
+    : facets.reduce((sum, facet) => sum + facet.count, 0);
+  if (matchCount === 0) return { products: [], departments: [], matchCount: 0 };
+
+  const rows = await db
+    .select({ slug: products.slug })
+    .from(products)
+    .innerJoin(categories, eq(products.categoryId, categories.id))
+    .leftJoin(parents, eq(categories.parentId, parents.id))
+    .where(and(...matches, active ? sql`${departmentSlug} = ${active.slug}` : undefined))
     .orderBy(...ordering, desc(products.id))
     .limit(MAX_SEARCH_RESULTS);
 
-  const facets = new Map<string, SearchFacet>();
-  for (const row of rows) {
-    const facet = facets.get(row.departmentSlug) ?? {
-      slug: row.departmentSlug,
-      label: row.departmentName,
-      count: 0,
-    };
-    facet.count += 1;
-    facets.set(row.departmentSlug, facet);
-  }
-
-  const narrowed =
-    department && facets.has(department)
-      ? rows.filter((row) => row.departmentSlug === department)
-      : rows;
-
   return {
-    products: await getProductsBySlugs(narrowed.map((row) => row.slug)),
-    departments: [...facets.values()].sort((a, b) =>
-      a.label.localeCompare(b.label),
-    ),
+    products: await getProductsBySlugs(rows.map((row) => row.slug)),
+    matchCount,
+    departments: facets.sort((a, b) => a.label.localeCompare(b.label)),
   };
 }
 

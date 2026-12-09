@@ -375,7 +375,9 @@ export async function recordCompletedSession(
     order,
   );
   if (!matches) {
-    console.error("[checkout] completed session does not match order", order.id);
+    // Same wording as the webhook's, so one log search finds every order
+    // flagged for review (see /admin/stock).
+    console.error("[checkout] order needs review", order.id, "completed session does not match order", session.id);
   }
 
   await db

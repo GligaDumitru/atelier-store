@@ -12,7 +12,7 @@ export function SiteHeader() {
   return (
     <>
       <div className="flex h-promo items-center justify-center bg-ink px-gutter text-center text-xs text-paper">
-        Complimentary shipping on orders over $200
+        Complimentary shipping on every order
       </div>
       <header className="sticky top-0 z-40 border-b bg-paper">
         <div className="container grid h-header grid-cols-[1fr_auto_1fr] items-center">

@@ -189,10 +189,10 @@ describe("GET /checkout/complete", () => {
 });
 
 describe("GET /checkout/cancel", () => {
-  it("sends a signed-out shopper to sign in, then to the bag", async () => {
+  it("sends a signed-out shopper to sign in, then back to close the checkout", async () => {
     mocks.user = null;
     expect(await visit(cancel.GET, `/checkout/cancel?order=${ORDER}`)).toBe(
-      `/sign-in?next=${encodeURIComponent("/cart")}`,
+      `/sign-in?next=${encodeURIComponent(`/checkout/cancel?order=${ORDER}`)}`,
     );
     expect(mocks.findOrderForUser).not.toHaveBeenCalled();
   });

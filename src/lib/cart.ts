@@ -11,6 +11,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "@/db";
 import { products } from "@/db/schema";
+import { configuredAppUrl } from "@/lib/origin";
 import {
   type Cart,
   type CartLine,
@@ -29,8 +30,8 @@ const PURCHASED_COOKIE = "cart_purchased";
 const PURCHASED_REMEMBERED = 10;
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
-const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
-const secure = appUrl?.startsWith("https://") ?? false;
+/** Secure cookies whenever the site is served over https. */
+const secure = configuredAppUrl()?.startsWith("https://") ?? false;
 
 export async function readCartCookie(): Promise<Cart> {
   return parseCart((await cookies()).get(CART_COOKIE)?.value);
