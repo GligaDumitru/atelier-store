@@ -24,8 +24,9 @@ import {
 } from "@/lib/cart-core";
 
 const CART_COOKIE = "cart";
-/** Last order whose items were taken out of the bag, so a revisit can't do it twice. */
+/** Recent orders whose items were taken out of the bag, so a revisit can't do it twice. */
 const PURCHASED_COOKIE = "cart_purchased";
+const PURCHASED_REMEMBERED = 10;
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
 const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
@@ -137,10 +138,11 @@ export async function removePurchasedFromCart(
   bought: CartLine[],
 ): Promise<void> {
   const store = await cookies();
-  if (store.get(PURCHASED_COOKIE)?.value === orderId) return;
+  const done = (store.get(PURCHASED_COOKIE)?.value ?? "").split(",").filter(Boolean);
+  if (done.includes(orderId)) return;
 
   await writeCartCookie(removePurchased(await readCartCookie(), bought));
-  store.set(PURCHASED_COOKIE, orderId, {
+  store.set(PURCHASED_COOKIE, [orderId, ...done].slice(0, PURCHASED_REMEMBERED).join(","), {
     httpOnly: true,
     sameSite: "lax",
     secure,

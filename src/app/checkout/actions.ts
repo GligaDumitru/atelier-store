@@ -32,6 +32,12 @@ const refuse = (message: string, extra: Partial<CheckoutState> = {}): CheckoutSt
   ...extra,
 });
 
+const alreadyPaid = (orderId: string): CheckoutState =>
+  refuse("You've just paid for these items. Check that order before buying them again.", {
+    href: `/account/orders/${orderId}`,
+    confirm: true,
+  });
+
 /**
  * The bag can't be bought as it stands: save what can be bought right now
  * (so the shopper is never stuck with lines /cart can't show) and say what
@@ -61,6 +67,20 @@ export async function startCheckout(
   const cart = await readCartCookie();
   if (cart.lines.length === 0) return refuse("Your bag is empty.");
 
+  // 0. Paid for these same items moments ago (e.g. in a tab that never
+  //    reached the success page)? Ask before anything else — before the bag
+  //    is reconciled, because the paid order's own stock decrement can make
+  //    reconciling drop or clamp exactly those lines.
+  if (!confirmedRepeat) {
+    try {
+      const paidOrderId = await findRecentPurchaseInCart(user.id, cart);
+      if (paidOrderId) return alreadyPaid(paidOrderId);
+    } catch (error) {
+      console.error("[checkout] recent order read failed", error);
+      return refuse(UNAVAILABLE);
+    }
+  }
+
   // 1. Fresh (uncached) read: if the bag can't be bought exactly as shown,
   //    update it and let the shopper review before anything is reserved.
   try {
@@ -79,16 +99,10 @@ export async function startCheckout(
     // 2. One open checkout per shopper: close (and restock) any earlier one.
     const { completedOrderId } = await closePendingCheckouts(user.id, changed);
 
-    // 3. Paid for these same items moments ago (e.g. in a tab that never
-    //    reached the success page)? Ask before opening a second payment.
-    const paidOrderId =
-      completedOrderId ?? (confirmedRepeat ? null : await findRecentPurchaseInCart(user.id, cart));
-    if (paidOrderId && !confirmedRepeat) {
+    // 3. The open checkout turned out to be paid already: same question.
+    if (completedOrderId && !confirmedRepeat) {
       invalidate(changed);
-      return refuse("You've just paid for these items. Check that order before buying them again.", {
-        href: `/account/orders/${paidOrderId}`,
-        confirm: true,
-      });
+      return alreadyPaid(completedOrderId);
     }
 
     // 4. Lock, re-check and reserve stock; write the order from DB prices.

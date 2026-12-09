@@ -176,7 +176,19 @@ describe("startCheckout", () => {
     expect(await run({ confirm: "repeat" })).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
   });
 
-  it("invalidates stock released before a later close failed", async () => {
+  it("asks before reconciling, so a paid line that sold out still warns", async () => {
+    setCart(1);
+    // The paid order took the last unit, so reconciling would drop the line.
+    mocks.getCartProducts.mockImplementation(async () => new Map([[tote.slug, { ...tote, stockQuantity: 0 }]]));
+    mocks.findRecentPurchaseInCart.mockResolvedValue("paid-last-unit");
+    const { state } = await run();
+    expect(state).toMatchObject({ href: "/account/orders/paid-last-unit", confirm: true });
+    // The bag was not touched before the shopper answered (still the raw cookie).
+    expect(JSON.parse(jar.get("cart")!).lines).toEqual([{ s: tote.slug, z: null, q: 1, p: 1 }]);
+    expect(mocks.getCartProducts).not.toHaveBeenCalled();
+  });
+
+    it("invalidates stock released before a later close failed", async () => {
     setCart(1);
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.closePendingCheckouts.mockImplementation(async (_id: string, released: string[]) => {
