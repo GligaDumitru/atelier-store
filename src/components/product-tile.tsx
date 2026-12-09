@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { formatPrice, type Product } from "@/lib/catalogue";
+import { tileStockBadge } from "@/lib/stock";
 
 export function ProductTile({
   product,
@@ -11,6 +12,9 @@ export function ProductTile({
 }) {
   // Images come from the database, so a product can arrive with none.
   const [thumbnail] = product.images;
+  // "Out of stock" or "Only 3 left"; visible text inside the link, so it is
+  // read out with the product name.
+  const badge = tileStockBadge(product.stock);
 
   return (
     <li className={className}>
@@ -25,9 +29,9 @@ export function ProductTile({
               className="object-cover transition-transform duration-700 motion-safe:group-hover:scale-105"
             />
           )}
-          {product.stock.status === "out-of-stock" && (
+          {badge && (
             <span className="absolute top-0 left-0 bg-paper px-2 py-1 text-micro font-medium uppercase">
-              Out of stock
+              {badge}
             </span>
           )}
         </div>

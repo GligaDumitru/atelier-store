@@ -15,6 +15,8 @@ import {
   stockLabel,
   type Stock,
 } from "@/lib/catalogue";
+import { appOrigin } from "@/lib/origin";
+import { productJsonLd, toJsonLdScript } from "@/lib/structured-data";
 
 type Params = PageProps<"/products/[slug]">["params"];
 
@@ -79,6 +81,11 @@ async function ProductDetail({ params }: { params: Params }) {
 
   return (
     <>
+      {/* Price and availability for search engines; same stock state as the badge. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: toJsonLdScript(productJsonLd(product, appOrigin())) }}
+      />
       <nav aria-label="Breadcrumb" className="container py-4">
         <ol className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <li>

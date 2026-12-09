@@ -24,7 +24,7 @@ import { db } from "@/db";
 import { categories, products } from "@/db/schema";
 import { type Stock, toStock } from "@/lib/stock";
 
-export { type Stock, type StockStatus, toStock } from "@/lib/stock";
+export { type Stock, type StockStatus, stockLabel, toStock } from "@/lib/stock";
 
 export type Department = { label: string; href: string };
 
@@ -456,19 +456,6 @@ export async function searchProducts(
     ),
   };
 }
-
-export const stockLabel = ({ status, remaining }: Stock) => {
-  switch (status) {
-    case "in-stock":
-      return "In stock";
-    case "low-stock":
-      return remaining
-        ? `Low stock — only ${remaining} left`
-        : "Low stock";
-    case "out-of-stock":
-      return "Out of stock";
-  }
-};
 
 const wholeDollars = new Intl.NumberFormat("en-US", {
   style: "currency",
