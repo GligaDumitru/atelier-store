@@ -1,0 +1,34 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { AdminFrame } from "@/components/admin/admin-frame";
+import { ShellSkeleton } from "@/components/page-shell";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
+
+export const metadata: Metadata = {
+  title: { template: "%s — Admin — Atelier Store", default: "Admin — Atelier Store" },
+  robots: { index: false, follow: false },
+};
+
+/**
+ * Shared frame for /admin/*. `AdminFrame` shows the admin nav to admins only.
+ *
+ * This is not the security boundary: layouts don't re-run on client
+ * navigation, and Next renders page segments independently of the layout.
+ * Every admin page and server action calls `requireAdmin` itself.
+ */
+export default function AdminLayout({ children }: LayoutProps<"/admin">) {
+  return (
+    <>
+      <SiteHeader />
+      <main className="flex-1">
+        <div className="container py-8 lg:py-12">
+          <Suspense fallback={<ShellSkeleton rows={3} />}>
+            <AdminFrame>{children}</AdminFrame>
+          </Suspense>
+        </div>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}
