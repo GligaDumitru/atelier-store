@@ -15,6 +15,7 @@ Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Driz
 - `npm run db:seed` — `tsx src/db/seed.ts`, idempotent catalogue seed
 - `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts`, `tests/checkout.db.test.ts` and `tests/orders.db.test.ts` against `DATABASE_URL`; they create and delete their own users (and a test product), but point it at a dev branch, never production.
 - CI (`.github/workflows/ci.yml`) runs lint, typecheck and unit tests on every PR and push to `main`. Build and DB tests run only when the `DATABASE_URL` repository secret is set (point it at a Neon dev branch); fork PRs never get secrets, so those steps skip.
+- Also on PRs: CodeQL (`.github/workflows/codeql.yml`, `security-extended` queries for TypeScript and the workflows) and Claude review (`.github/workflows/claude-review.yml`, `anthropics/claude-code-action@v1` on the owner's subscription via the `CLAUDE_CODE_OAUTH_TOKEN` secret; skips drafts, forks and Dependabot). Dependabot (`.github/dependabot.yml`) opens grouped weekly npm and monthly Actions updates; alerts and security updates are on in repo settings.
 - `npm run auth:set-role -- <email> <customer|admin>` — the only way to change a role; also ends that user's sessions.
 
 ## Next.js version caveat
