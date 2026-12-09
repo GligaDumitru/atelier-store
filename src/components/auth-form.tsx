@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type SubmitEvent, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
@@ -17,7 +16,6 @@ const MAX_PASSWORD = 128;
  * Calling `auth.api.*` from a server action would bypass both.
  */
 export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isSignUp = mode === "sign-up";
@@ -43,9 +41,14 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       return;
     }
 
-    // The session cookie is set; re-render server components against it.
-    router.replace(next);
-    router.refresh();
+    // The session cookie is set. Load `next` as a full page, not a client
+    // navigation: in production <Link> prefetches pages (the header's Account
+    // link on every page), so the router may hold `/account` as "redirect to
+    // sign in" from before this sign in. router.refresh() clears the cache
+    // for the current route only, so a client navigation would replay that
+    // redirect and loop between /account and /sign-in. A full load drops the
+    // whole client cache. `next` is already a same-site path (safeNext).
+    window.location.assign(next);
   };
 
   const otherHref = `${isSignUp ? "/sign-in" : "/sign-up"}${
