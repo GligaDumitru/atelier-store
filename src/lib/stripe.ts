@@ -25,12 +25,4 @@ export function getStripe(): Stripe {
   return client;
 }
 
-/**
- * Absolute origin for Stripe's success/cancel URLs. Taken from config, never
- * from request headers, so a spoofed Host can't redirect shoppers elsewhere.
- */
-export function appOrigin(): string {
-  const url = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
-  if (!url) throw new Error("BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL must be set");
-  return new URL(url).origin;
-}
+export { appOrigin } from "@/lib/origin";

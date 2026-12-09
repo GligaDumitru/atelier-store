@@ -23,7 +23,7 @@ async function NewProduct() {
     <>
       <AdminHeader title="New product">
         <p>
-          New products start with no stock, so they show as sold out until you set a
+          New products start with no stock, so they show as out of stock until you set a
           quantity on the next page.
         </p>
       </AdminHeader>

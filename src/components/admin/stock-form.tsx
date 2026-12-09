@@ -18,7 +18,7 @@ type Props = {
 
 /**
  * Changes a product's stock, which is what makes it available: the storefront
- * shows "Sold out" at 0 and "Low stock" at a few units.
+ * shows "Out of stock" at 0 and "Low stock — only N left" at a few units.
  *
  * - "Adjust" adds or removes units ("+10" delivered, "-2" damaged) relative
  *   to whatever stock is by then, so it never conflicts with a checkout.
@@ -132,7 +132,7 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
       {!compact && !amountError && (
         <p id={`${id}-amount-hint`} className="field__hint">
           Adjust adds or removes units (+10 delivered, -2 damaged). Set replaces the number
-          after a count; 0 marks it sold out. Up to {PRODUCT_LIMITS.stock.toLocaleString("en-US")}.
+          after a count; 0 marks it out of stock. Up to {PRODUCT_LIMITS.stock.toLocaleString("en-US")}.
         </p>
       )}
       {!compact && !noteError && (

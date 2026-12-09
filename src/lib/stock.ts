@@ -19,10 +19,32 @@ export const toStock = (quantity: number): Stock => {
   return { status: "in-stock" };
 };
 
-/** How the storefront presents a quantity, for admin screens. */
-export function availabilityLabel(quantity: number): string {
-  const stock = toStock(quantity);
-  if (stock.status === "out-of-stock") return "Sold out";
-  if (stock.status === "low-stock") return `Low stock (${stock.remaining} left)`;
-  return "In stock";
-}
+/**
+ * The shopper-facing label, used on the product page and, through
+ * `availabilityLabel`, on admin screens, so both always say the same thing.
+ */
+export const stockLabel = ({ status, remaining }: Stock): string => {
+  switch (status) {
+    case "in-stock":
+      return "In stock";
+    case "low-stock":
+      return remaining ? `Low stock — only ${remaining} left` : "Low stock";
+    case "out-of-stock":
+      return "Out of stock";
+  }
+};
+
+/** The short badge on product tiles; `null` when there's nothing to flag. */
+export const tileStockBadge = ({ status, remaining }: Stock): string | null => {
+  switch (status) {
+    case "in-stock":
+      return null;
+    case "low-stock":
+      return remaining ? `Only ${remaining} left` : "Low stock";
+    case "out-of-stock":
+      return "Out of stock";
+  }
+};
+
+/** What shoppers see for a raw quantity, for admin screens. */
+export const availabilityLabel = (quantity: number): string => stockLabel(toStock(quantity));

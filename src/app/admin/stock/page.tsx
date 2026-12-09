@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Stock" };
 
 const filters: { value: StockFilter; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "sold-out", label: "Sold out" },
+  { value: "sold-out", label: "Out of stock" },
   { value: "low", label: `Low (1–${LOW_STOCK_AT})` },
   { value: "in-stock", label: "In stock" },
 ];
