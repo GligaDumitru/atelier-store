@@ -275,6 +275,4 @@ export function parseProductQuery(value: string | string[] | undefined): string 
   return (raw ?? "").trim().slice(0, PRODUCT_LIMITS.query);
 }
 
-/** Escapes `LIKE` wildcards so a search for "50%" is literal. */
-export const toContainsPattern = (term: string) =>
-  `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+export { toContainsPattern } from "@/lib/like-pattern";

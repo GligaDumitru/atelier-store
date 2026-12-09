@@ -1,8 +1,10 @@
 "use server";
 
 // Admin stock changes, used by /admin/stock and the product edit page. Server
-// actions are public POST endpoints, so the admin check comes first, before
-// any input is read; every field then goes through `parseStockChange`.
+// actions are public POST endpoints, so the admin check comes first; every
+// field then goes through `parseStockChange`. The one exception is `from`,
+// read only to pick an allowlisted sign-in return page (see `returnPath`):
+// it does no work and touches no data.
 
 import { refresh, updateTag } from "next/cache";
 import { type FieldErrors, parseId, parseStockChange, type StockField } from "@/lib/admin-core";

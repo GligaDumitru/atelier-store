@@ -2,8 +2,9 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
+import { configuredAppUrl } from "@/lib/origin";
 
-const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
+const appUrl = configuredAppUrl();
 
 if (!appUrl) {
   throw new Error("BETTER_AUTH_URL (or NEXT_PUBLIC_APP_URL) is not set");

@@ -14,6 +14,7 @@ import {
   toSearchTerms,
 } from "@/lib/catalogue";
 import { searchSuggestions } from "@/lib/home-content";
+import { MAX_SEARCH_QUERY } from "@/lib/search-limits";
 
 export const metadata: Metadata = {
   title: "Search — Atelier Store",
@@ -105,16 +106,19 @@ async function SearchLanding() {
 
 async function Results({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const query = (first(params.q) ?? "").trim();
+  // Both values become part of the search's cache key, so bound them.
+  const query = (first(params.q) ?? "").trim().slice(0, MAX_SEARCH_QUERY);
   const requestedSort = first(params.sort);
   const sort: SearchSort = isSearchSort(requestedSort)
     ? requestedSort
     : "relevance";
-  const department = first(params.department);
+  const rawDepartment = first(params.department);
+  const department =
+    rawDepartment && /^[a-z0-9-]{1,100}$/.test(rawDepartment) ? rawDepartment : undefined;
 
   if (toSearchTerms(query).length === 0) return <SearchLanding />;
 
-  const { products, departments } = await searchProducts(
+  const { products, departments, matchCount } = await searchProducts(
     query,
     sort,
     department,
@@ -209,8 +213,9 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
       </div>
 
       <p className="rule-strong pt-4 text-xs text-muted" role="status">
-        {pieces(products.length)} for{" "}
+        {pieces(matchCount)} for{" "}
         <span className="text-ink">“{query}”</span>
+        {products.length < matchCount && `, showing the first ${products.length}`}
       </p>
       <ul className="product-grid mt-6">
         {products.map((product) => (

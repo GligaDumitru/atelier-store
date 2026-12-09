@@ -21,7 +21,10 @@ import { requireUser } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
   const orderId = request.nextUrl.searchParams.get("order");
-  const user = await requireUser("/cart");
+  // Come back here after signing in, so the checkout is still closed.
+  const user = await requireUser(
+    `/checkout/cancel?order=${encodeURIComponent(orderId ?? "")}`,
+  );
   if (!isOrderId(orderId)) redirect("/cart");
 
   // Only the owner's own, still-open order can be closed from here.

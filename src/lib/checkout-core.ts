@@ -5,6 +5,7 @@
 // sends. The same `reconcile` rules the cart page uses decide whether the bag
 // can be bought as-is, so checkout never disagrees with what the shopper saw.
 
+import type { OrderStatus } from "@/db/schema";
 import { type Cart, type CartProduct, reconcile } from "@/lib/cart-core";
 
 export const CURRENCY = "usd";
@@ -183,14 +184,8 @@ export type HandledEvent = (typeof HANDLED_EVENTS)[number];
 export const isHandledEvent = (type: string): type is HandledEvent =>
   (HANDLED_EVENTS as readonly string[]).includes(type);
 
-type Status =
-  | "pending"
-  | "processing"
-  | "paid"
-  | "failed"
-  | "expired"
-  | "cancelled"
-  | "needs_review";
+/** Type-only, so this module stays free of the database at runtime. */
+type Status = OrderStatus;
 
 /** What a webhook event should do to an order. */
 export type Transition =

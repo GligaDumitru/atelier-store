@@ -90,7 +90,7 @@ export const campaign = {
 export const services = [
   {
     title: "Complimentary shipping",
-    body: "On every order over $200, delivered in signature packaging.",
+    body: "On every order, delivered in signature packaging.",
   },
   {
     title: "Easy returns",
