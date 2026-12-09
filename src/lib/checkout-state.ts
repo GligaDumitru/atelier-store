@@ -4,6 +4,8 @@ export type CheckoutState = {
   message: string;
   /** Changes on every submit so screen readers re-announce repeats. */
   at: number;
+  /** Where to look instead, e.g. an order paid in another tab. */
+  href?: string;
 };
 
 export const initialCheckoutState: CheckoutState = { ok: true, message: "", at: 0 };

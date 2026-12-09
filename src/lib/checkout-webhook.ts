@@ -99,7 +99,8 @@ export async function applyCheckoutEvent(
     if (
       order.stripeCheckoutSessionId &&
       order.stripeCheckoutSessionId !== session.id &&
-      transition.kind !== "none"
+      transition.kind !== "none" &&
+      transition.kind !== "review"
     ) {
       transition =
         transition.kind === "paid" || transition.kind === "processing"

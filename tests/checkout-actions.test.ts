@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.user = { id: "u1", email: "a@example.com", name: "A", role: "customer", createdAt: new Date() };
   mocks.getCartProducts.mockImplementation(async () => new Map([[tote.slug, tote]]));
-  mocks.closePendingCheckouts.mockResolvedValue([]);
+  mocks.closePendingCheckouts.mockResolvedValue({ slugs: [], completedOrderId: null });
   mocks.reserveOrder.mockResolvedValue({ id: "order-1", slugs: [tote.slug] });
   mocks.openCheckoutSession.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
 });
@@ -115,6 +115,16 @@ describe("startCheckout", () => {
     });
     expect(mocks.updateTag).toHaveBeenCalledWith(`product:${tote.slug}`);
     // The bag stays until payment is confirmed.
+    expect(jar.has("cart")).toBe(true);
+  });
+
+  it("stops a second purchase when the open checkout was already paid", async () => {
+    setCart(1);
+    mocks.closePendingCheckouts.mockResolvedValue({ slugs: [], completedOrderId: "paid-order" });
+    const { state } = await run();
+    expect(state).toMatchObject({ ok: false, href: "/account/orders/paid-order" });
+    expect(mocks.reserveOrder).not.toHaveBeenCalled();
+    // The bag is left for the shopper to decide.
     expect(jar.has("cart")).toBe(true);
   });
 

@@ -53,7 +53,17 @@ export async function startCheckout(): Promise<CheckoutState> {
   const changed: string[] = [];
   try {
     // 2. One open checkout per shopper: close (and restock) any earlier one.
-    changed.push(...(await closePendingCheckouts(user.id)));
+    const closed = await closePendingCheckouts(user.id);
+    changed.push(...closed.slugs);
+    if (closed.completedOrderId) {
+      // Paid in another tab without reaching the success page. Don't open a
+      // second payment for the same bag behind the shopper's back.
+      invalidate(changed);
+      return {
+        ...refuse("You've just paid for an order in another tab. Check it before buying again."),
+        href: `/account/orders/${closed.completedOrderId}`,
+      };
+    }
     // 3. Lock, re-check and reserve stock; write the order from DB prices.
     const order = await reserveOrder(user, cart);
     changed.push(...order.slugs);

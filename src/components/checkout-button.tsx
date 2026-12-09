@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { startCheckout } from "@/app/checkout/actions";
 import { LiveStatus } from "@/components/live-status";
@@ -25,6 +26,11 @@ export function CheckoutButton() {
         at={state.at}
         className={`min-h-4 text-xs ${state.ok ? "text-muted" : "text-danger"}`}
       />
+      {state.href && (
+        <Link href={state.href} className="link text-xs">
+          View that order
+        </Link>
+      )}
     </form>
   );
 }

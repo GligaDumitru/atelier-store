@@ -162,8 +162,9 @@ export async function releaseOrder(
   orderId: string,
   to: Extract<OrderStatus, "cancelled" | "expired" | "failed">,
   from: OrderStatus[] = ["pending"],
+  options: { onlyWithoutSession?: boolean } = {},
 ): Promise<string[]> {
-  return withTransaction((tx) => releaseInTx(tx, orderId, to, from));
+  return withTransaction((tx) => releaseInTx(tx, orderId, to, from, options));
 }
 
 export async function releaseInTx(
@@ -171,6 +172,7 @@ export async function releaseInTx(
   orderId: string,
   to: OrderStatus,
   from: OrderStatus[],
+  { onlyWithoutSession = false }: { onlyWithoutSession?: boolean } = {},
 ): Promise<string[]> {
   const ended = await tx
     .update(orders)
@@ -180,6 +182,8 @@ export async function releaseInTx(
         eq(orders.id, orderId),
         inArray(orders.status, from),
         isNull(orders.stockReleasedAt),
+        // A session saved since the caller looked means it's live: leave it.
+        onlyWithoutSession ? isNull(orders.stripeCheckoutSessionId) : undefined,
       ),
     )
     .returning({ id: orders.id });
@@ -216,11 +220,12 @@ export async function releaseInTx(
  * If Stripe can't open it, the reservation is undone before rethrowing.
  */
 export async function openCheckoutSession(order: ReservedOrder): Promise<string> {
-  const stripe = getStripe();
-  const origin = appOrigin();
-
+  let stripe: Stripe;
   let session: Stripe.Checkout.Session;
   try {
+    // Inside the try: missing config must hand the reserved stock back too.
+    stripe = getStripe();
+    const origin = appOrigin();
     session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
@@ -264,17 +269,33 @@ export async function openCheckoutSession(order: ReservedOrder): Promise<string>
     throw new Error("Checkout Session did not match the order");
   }
 
+  let saved: { id: string }[];
   try {
-    await db
+    saved = await db
       .update(orders)
       .set({ stripeCheckoutSessionId: session.id, updatedAt: new Date() })
-      .where(eq(orders.id, order.id));
+      .where(
+        and(
+          eq(orders.id, order.id),
+          eq(orders.status, "pending"),
+          isNull(orders.stripeCheckoutSessionId),
+        ),
+      )
+      .returning({ id: orders.id });
   } catch (error) {
     // An order without its session id can't be closed through Stripe later,
     // so never hand the shopper a payable session for it.
     await stripe.checkout.sessions.expire(session.id).catch(() => {});
     await releaseOrder(order.id, "cancelled").catch(() => {});
     throw error;
+  }
+  if (saved.length === 0) {
+    // Closed meanwhile (a checkout started in another tab): its stock is
+    // already back on sale, so this session must never be paid.
+    await stripe.checkout.sessions.expire(session.id).catch(() => {});
+    throw new CheckoutRefusal([
+      "Checkout was restarted in another tab. Try again from your bag.",
+    ]);
   }
 
   return session.url;
@@ -285,7 +306,15 @@ type OpenOrder = {
   totalCents: number;
   currency: string;
   stripeCheckoutSessionId: string | null;
+  createdAt: Date;
 };
+
+/**
+ * An order without a session id this old was abandoned mid-creation (crash,
+ * failed save). Younger ones may still be waiting on Stripe — the SDK can
+ * take minutes with retries — so they are left alone.
+ */
+const SESSIONLESS_ABANDONED_MS = 5 * 60 * 1000;
 
 /** Stripe's `payment_status`, or null for a value this code doesn't know. */
 export const knownPaymentStatus = (value: string): StripePaymentStatus | null =>
@@ -341,8 +370,15 @@ export async function closeCheckout(
   order: OpenOrder,
 ): Promise<{ outcome: "released" | "completed" | "open"; slugs: string[] }> {
   if (!order.stripeCheckoutSessionId) {
-    // The session was never recorded (creation failed or crashed mid-way).
-    return { outcome: "released", slugs: await releaseOrder(order.id, "cancelled") };
+    if (Date.now() - order.createdAt.getTime() < SESSIONLESS_ABANDONED_MS) {
+      // Another request is probably still creating its session.
+      return { outcome: "open", slugs: [] };
+    }
+    // Creation failed or crashed mid-way; only release if still sessionless.
+    const slugs = await releaseOrder(order.id, "cancelled", ["pending"], {
+      onlyWithoutSession: true,
+    });
+    return { outcome: slugs.length > 0 ? "released" : "open", slugs };
   }
 
   const stripe = getStripe();
@@ -369,21 +405,30 @@ const openOrderColumns = {
   totalCents: true,
   currency: true,
   stripeCheckoutSessionId: true,
+  createdAt: true,
 } as const;
 
-/** Closes every `pending` order of this user so a new checkout can start. */
-export async function closePendingCheckouts(userId: string): Promise<string[]> {
+/**
+ * Closes every `pending` order of this user so a new checkout can start.
+ * `completedOrderId` is set when Stripe says one of them was already paid
+ * for (e.g. in another tab), so the caller can stop a second purchase.
+ */
+export async function closePendingCheckouts(
+  userId: string,
+): Promise<{ slugs: string[]; completedOrderId: string | null }> {
   const pending = await db.query.orders.findMany({
     columns: openOrderColumns,
     where: and(eq(orders.userId, userId), eq(orders.status, "pending")),
   });
 
   const slugs: string[] = [];
+  let completedOrderId: string | null = null;
   for (const order of pending) {
     const closed = await closeCheckout(order);
     slugs.push(...closed.slugs);
+    if (closed.outcome === "completed") completedOrderId = order.id;
   }
-  return slugs;
+  return { slugs, completedOrderId };
 }
 
 /** This user's order behind a Stripe session id, or undefined. */

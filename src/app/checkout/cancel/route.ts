@@ -21,9 +21,11 @@ export async function GET(request: NextRequest) {
   const order = await findOrderForUser(user.id, orderId);
   if (!order || order.status !== "pending") redirect("/cart");
 
-  let destination = "/cart?checkout=cancelled";
+  // Only claim "cancelled" once Stripe confirmed the session can't be paid.
+  let destination = "/cart";
   try {
     const { outcome, slugs } = await closeCheckout(order);
+    if (outcome === "released") destination = "/cart?checkout=cancelled";
     if (outcome === "completed") destination = `/account/orders/${order.id}`;
     for (const slug of slugs) revalidateTag(`product:${slug}`, { expire: 0 });
     if (slugs.length > 0) revalidateTag("products", { expire: 0 });

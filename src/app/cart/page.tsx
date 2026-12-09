@@ -25,7 +25,9 @@ async function CartContents({
   return (
     <>
       {checkout === "cancelled" && (
-        <p role="status" className="mb-6 border border-ink px-4 py-3 text-sm">
+        // Arrives with the page, so it is plain content: a live region
+        // inserted together with its text would not be announced anyway.
+        <p className="mb-6 border border-ink px-4 py-3 text-sm">
           Checkout cancelled — no payment was taken. Your bag is as you left it.
         </p>
       )}

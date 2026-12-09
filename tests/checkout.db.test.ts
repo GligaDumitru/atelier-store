@@ -68,7 +68,9 @@ async function sweep(olderThan?: Date) {
   }
 }
 
-describe.skipIf(!enabled)("checkout reservation against the database", () => {
+// Each test runs several transactions over the network; the 5 s default is
+// too tight and a timed-out test keeps running into the next one.
+describe.skipIf(!enabled)("checkout reservation against the database", { timeout: 30_000 }, () => {
   beforeAll(async () => {
     drizzle = await import("drizzle-orm");
     ({ db } = await import("@/db"));
@@ -154,16 +156,46 @@ describe.skipIf(!enabled)("checkout reservation against the database", () => {
     // The refused attempt rolled back its stock decrement.
     expect(await stock()).toBe(4);
 
-    // Closing a checkout that never got a Stripe session just releases it.
-    const closed = await checkout.closeCheckout({
+    const sessionless = {
       id: first.id,
       totalCents: first.totalCents,
       currency: first.currency,
       stripeCheckoutSessionId: null,
-    });
-    expect(closed).toEqual({ outcome: "released", slugs: [slug] });
+    };
+    // A fresh order without a session may still be waiting on Stripe in
+    // another request: it is left alone.
+    expect(await checkout.closeCheckout({ ...sessionless, createdAt: new Date() })).toEqual({ outcome: "open", slugs: [] });
+    expect(await stock()).toBe(4);
+
+    // One abandoned mid-creation (old, still no session) is released.
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    expect(await checkout.closeCheckout({ ...sessionless, createdAt: old })).toEqual({ outcome: "released", slugs: [slug] });
     expect(await stock()).toBe(5);
     await expect(checkout.reserveOrder(user, bag(1))).resolves.toMatchObject({ totalCents: PRICE });
+  });
+
+  it("never cancels an order whose session was saved after it was read", async () => {
+    await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+    const user = await makeUser("race");
+    const order = await checkout.reserveOrder(user, bag(1));
+    // Request B read the order with no session; request A then saved one.
+    await db
+      .update(schema.orders)
+      .set({ stripeCheckoutSessionId: `cs_test_${runId}_race` })
+      .where(drizzle.eq(schema.orders.id, order.id));
+
+    const stale = {
+      id: order.id,
+      totalCents: order.totalCents,
+      currency: order.currency,
+      stripeCheckoutSessionId: null,
+      createdAt: new Date(Date.now() - 10 * 60 * 1000),
+    };
+    expect(await checkout.closeCheckout(stale)).toEqual({ outcome: "open", slugs: [] });
+    const row = await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, order.id) });
+    expect(row).toMatchObject({ status: "pending", stockReleasedAt: null });
+    expect(await stock()).toBe(4);
+    await checkout.releaseOrder(order.id, "cancelled");
   });
 
   describe("webhook events", () => {
