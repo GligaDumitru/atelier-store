@@ -28,9 +28,20 @@ export type EventResult = {
   slugs: string[];
 };
 
+type ShippingDetails = NonNullable<
+  NonNullable<Stripe.Checkout.Session["collected_information"]>["shipping_details"]
+>;
+
+/**
+ * The shipping address on a session. Event payloads follow the webhook
+ * endpoint's API version, not the client's pinned one: current versions put
+ * the address under `collected_information`, older ones under a top-level
+ * `shipping_details`, so both are read.
+ */
 const shippingOf = (session: Stripe.Checkout.Session): OrderShipping | null => {
-  const details = session.collected_information?.shipping_details;
-  if (!details) return null;
+  const legacy = (session as { shipping_details?: ShippingDetails | null }).shipping_details;
+  const details = session.collected_information?.shipping_details ?? legacy;
+  if (!details?.address) return null;
   const a = details.address;
   return {
     name: details.name,
@@ -109,12 +120,22 @@ export async function applyCheckoutEvent(
     }
 
     const now = new Date();
+    const shipping = shippingOf(session);
+    if (!shipping && (transition.kind === "paid" || transition.kind === "processing")) {
+      // Checkout always collects an address; none usually means the webhook
+      // endpoint runs an API version this code doesn't read.
+      console.warn("[stripe-webhook] completed session without a shipping address", event.id, orderId);
+    }
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
-      stripePaymentIntentId: facts.paymentIntentId,
-      shipping: shippingOf(session),
+      // A later event without these (e.g. async_payment_succeeded from an
+      // endpoint version without the address) never erases recorded values.
+      stripePaymentIntentId: facts.paymentIntentId ?? undefined,
+      shipping: shipping ?? undefined,
       updatedAt: now,
     };
+    /** The order's own session, as opposed to an earlier, replaced one. */
+    const ownSession = !order.stripeCheckoutSessionId || order.stripeCheckoutSessionId === session.id;
 
     switch (transition.kind) {
       case "none":
@@ -135,15 +156,18 @@ export async function applyCheckoutEvent(
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        console.error("[stripe-webhook] order needs review", orderId, transition.reason, event.id);
+        console.error("[stripe-webhook] order needs review", orderId, transition.reason, event.id, session.id);
+        // Its stock stays held: money may have been taken, so only a person
+        // can decide whether to ship or refund. /admin/stock shows it.
         await tx
           .update(orders)
-          .set({
-            status: "needs_review",
-            ...stripeFields,
-            // Keep the recorded PaymentIntent if this session has none.
-            stripePaymentIntentId: facts.paymentIntentId ?? undefined,
-          })
+          .set(
+            ownSession
+              ? { status: "needs_review", ...stripeFields }
+              : // A replaced session's payment, address and status are not
+                // this order's: flag it and leave the order's record alone.
+                { status: "needs_review", updatedAt: now },
+          )
           .where(eq(orders.id, orderId));
         return { outcome: "review", orderId, slugs: [] };
 

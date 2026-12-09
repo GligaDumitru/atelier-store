@@ -3,6 +3,7 @@ import type { Cart } from "@/lib/cart-core";
 import {
   draftOrder,
   isCheckoutSessionId,
+  MAX_ORDER_CENTS,
   isOrderId,
   type LockedProduct,
   planTransition,
@@ -53,6 +54,7 @@ describe("draftOrder", () => {
     expect(result).toEqual({
       ok: false,
       messages: ["Only 3 Braided Belt available right now — quantity adjusted."],
+      reason: "bag",
     });
   });
 
@@ -63,7 +65,20 @@ describe("draftOrder", () => {
   });
 
   it("refuses an empty bag", () => {
-    expect(draftOrder({ lines: [] }, locked(tote))).toEqual({ ok: false, messages: ["Your bag is empty."] });
+    expect(draftOrder({ lines: [] }, locked(tote))).toEqual({ ok: false, messages: ["Your bag is empty."], reason: "bag" });
+  });
+
+  it("refuses a total over what one payment can take, before it can overflow", () => {
+    const top = { ...tote, priceCents: 99_999_999, stockQuantity: 100 };
+    // One line at the maximum price is fine.
+    expect(draftOrder(cart(["woven-leather-tote", null, 1]), locked(top)).ok).toBe(true);
+    // Three would be about 3e9 cents, past both Stripe's limit and int4.
+    const result = draftOrder(cart(["woven-leather-tote", null, 3]), locked(top));
+    expect(result).toMatchObject({ ok: false, reason: "too-large" });
+    expect(!result.ok && result.messages[0]).toMatch(/over \$999,999\.99/);
+    // Exactly at the limit is allowed.
+    const exact = { ...tote, priceCents: MAX_ORDER_CENTS / 9, stockQuantity: 100 };
+    expect(draftOrder(cart(["woven-leather-tote", null, 9]), locked(exact)).ok).toBe(true);
   });
 });
 
