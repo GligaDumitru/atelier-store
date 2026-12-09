@@ -6,9 +6,10 @@
 // units here so components call `formatPrice` and never divide cents.
 
 import "server-only";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { type OrderStatus, orderItems, orders } from "@/db/schema";
+import { type OrderShipping, type OrderStatus, orderItems, orders } from "@/db/schema";
+import { takePage } from "@/lib/orders-core";
 
 export type OrderLine = {
   slug: string;
@@ -23,14 +24,21 @@ export type OrderSummary = {
   id: string;
   status: OrderStatus;
   total: number;
+  /** Units across all lines, not line count. */
+  itemCount: number;
   createdAt: Date;
 };
 
-export type Order = OrderSummary & {
+export type Order = Omit<OrderSummary, "itemCount"> & {
   subtotal: number;
   shipping: number;
+  paidAt: Date | null;
+  /** Null until Stripe reports the session complete. */
+  shippingAddress: OrderShipping | null;
   lines: OrderLine[];
 };
+
+export type OrderPage = { orders: OrderSummary[]; page: number; hasMore: boolean };
 
 const units = (cents: number) => cents / 100;
 
@@ -45,6 +53,8 @@ export async function getOrderForUser(
       subtotalCents: true,
       shippingCents: true,
       totalCents: true,
+      paidAt: true,
+      shipping: true,
       createdAt: true,
     },
     with: {
@@ -71,6 +81,8 @@ export async function getOrderForUser(
     subtotal: units(row.subtotalCents),
     shipping: units(row.shippingCents),
     total: units(row.totalCents),
+    paidAt: row.paidAt,
+    shippingAddress: row.shipping,
     lines: row.items.map((item) => ({
       slug: item.slug,
       name: item.name,
@@ -82,19 +94,43 @@ export async function getOrderForUser(
   };
 }
 
-export async function listOrdersForUser(userId: string): Promise<OrderSummary[]> {
-  const rows = await db.query.orders.findMany({
-    columns: { id: true, status: true, totalCents: true, createdAt: true },
-    where: eq(orders.userId, userId),
-    orderBy: desc(orders.createdAt),
-    limit: 20,
-  });
-  return rows.map((row) => ({
-    id: row.id,
-    status: row.status,
-    total: units(row.totalCents),
-    createdAt: row.createdAt,
-  }));
+/**
+ * One page of the owner's orders, newest first. Scoped by `user_id` in SQL,
+ * so another customer's order can never appear. `id` breaks ties between
+ * orders created in the same instant, keeping pages stable.
+ */
+export async function listOrdersForUser(
+  userId: string,
+  { page = 1, pageSize }: { page?: number; pageSize: number },
+): Promise<OrderPage> {
+  const rows = await db
+    .select({
+      id: orders.id,
+      status: orders.status,
+      totalCents: orders.totalCents,
+      createdAt: orders.createdAt,
+      itemCount: sql<number>`coalesce(sum(${orderItems.quantity}), 0)::int`,
+    })
+    .from(orders)
+    .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(eq(orders.userId, userId))
+    .groupBy(orders.id)
+    .orderBy(desc(orders.createdAt), desc(orders.id))
+    .limit(pageSize + 1)
+    .offset((page - 1) * pageSize);
+
+  const { items, hasMore } = takePage(rows, pageSize);
+  return {
+    page,
+    hasMore,
+    orders: items.map((row) => ({
+      id: row.id,
+      status: row.status,
+      total: units(row.totalCents),
+      itemCount: Number(row.itemCount),
+      createdAt: row.createdAt,
+    })),
+  };
 }
 
 /** Shopper-facing wording for each status. */
