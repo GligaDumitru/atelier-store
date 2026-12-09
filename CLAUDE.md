@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`), and a cookie-backed cart (`/cart`) exist. No orders, checkout, payment, reviews or product variants. No social login, password reset, email verification or 2FA yet.
+Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`), a cookie-backed cart (`/cart`), and Stripe Checkout for signed-in shoppers (orders, `/account/orders/[id]`) exist. Payment is confirmed only by the Stripe webhook (`/api/stripe/webhook`). No reviews or product variants. No social login, password reset, email verification or 2FA yet.
 
 ## Commands
 
@@ -13,7 +13,7 @@ Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Driz
 - `npm run typecheck` — `next typegen && tsc --noEmit` (route types like `PageProps` only exist after typegen, so a fresh clone needs it)
 - `npm run db:generate` / `db:migrate` / `db:push` / `db:studio` — drizzle-kit
 - `npm run db:seed` — `tsx src/db/seed.ts`, idempotent catalogue seed
-- `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts` against `DATABASE_URL`; it creates and deletes its own users, but point it at a dev branch, never production.
+- `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts` and `tests/checkout.db.test.ts` against `DATABASE_URL`; they create and delete their own users (and a test product), but point it at a dev branch, never production.
 - CI (`.github/workflows/ci.yml`) runs lint, typecheck and unit tests on every PR and push to `main`. Build and DB tests run only when the `DATABASE_URL` repository secret is set (point it at a Neon dev branch); fork PRs never get secrets, so those steps skip.
 - `npm run auth:set-role -- <email> <customer|admin>` — the only way to change a role; also ends that user's sessions.
 
@@ -49,7 +49,7 @@ then re-apply the hand edits noted at the top of that file (`user.role` NOT NULL
 
 `src/lib/auth.ts` pins `baseURL` and `trustedOrigins` from `BETTER_AUTH_URL`, and throws at import if neither that nor `NEXT_PUBLIC_APP_URL` is set. Without a base URL, Better Auth derives the origin from request headers and builds its trusted-origin list from that, which weakens CSRF and redirect handling.
 
-The Neon HTTP driver does not support interactive transactions; switch to the `neon-serverless` (WebSocket) driver in `src/db/index.ts` if transactions are needed.
+The Neon HTTP driver does not support interactive transactions. Code that must read-then-write atomically uses `withTransaction` from `src/db/tx.ts` (WebSocket `neon-serverless` driver, one Pool per call); everything else stays on the HTTP client in `src/db/index.ts`.
 
 ### Cart
 
@@ -57,10 +57,21 @@ The Neon HTTP driver does not support interactive transactions; switch to the `n
 - **Rules are pure functions** in `src/lib/cart-core.ts` (parse, add, set quantity, remove, `reconcile`, subtotal) and are unit-tested in `tests/cart-core.test.ts`. Put new cart logic there, not in actions or components.
 - **Server actions in `src/app/cart/actions.ts` are the only writers.** Each reads the cookie, re-reads products fresh, applies a `cart-core` rule and writes the cookie back. Clients send slugs, sizes, line keys and quantities — never prices.
 - **Cart reads are fresh, not `use cache`d:** `getCartProducts` in `src/lib/cart.ts` deliberately bypasses the minutes-long catalogue cache so stock checks and prices are current. It lives outside `catalogue.ts` so "every catalogue export is cached" stays true.
-- **Stock is per product, not per size**, so the cap applies to a product's total across all its size lines. The cart does not reserve stock; checkout must decrement it atomically (needs the `neon-serverless` driver for a transaction).
+- **Stock is per product, not per size**, so the cap applies to a product's total across all its size lines. The cart does not reserve stock; checkout does (see Checkout).
 - **Rendering can't set cookies.** `getCart()` reconciles for display only (hiding/clamping lines with notices). Actions build on `prepareForChange`: the product being changed is fully reconciled, other lines are pruned only for permanent reasons (product deleted, size gone) and keep their quantities, so an item that is merely sold out *right now* survives unrelated changes and reappears on restock. Notices therefore say "right now", never "was removed". The header badge (`getCartCount`) counts the raw cookie to avoid a DB read on every page.
 - Money in the cart is integer cents for all arithmetic; `reconcile` (the cart's mapping layer) also returns display units (`unitPrice`, `lineTotal`, `subtotal`), so components call `formatPrice` and never divide cents.
 - **Live status messages:** use `LiveStatus` (`src/components/live-status.tsx`), which stays mounted and only changes text. Never put a `key` on a `role="status"` element — a remounted live region is not announced.
+
+### Checkout
+
+- **Prices, totals and stock come from PostgreSQL only.** `startCheckout` (`src/app/checkout/actions.ts`) takes no arguments; it reads the cart cookie for slugs/sizes/quantities and nothing else. Pure rules (`draftOrder`, `toStripeLineItems`, `sessionMatchesOrder`) live in `src/lib/checkout-core.ts`; DB and Stripe side effects in `src/lib/checkout.ts`.
+- **Stock is checked twice:** a fresh `getCartProducts` + `reconcile` before anything is written (any notice ⇒ refuse, shopper reviews `/cart`), then `reserveOrder` locks the rows `FOR UPDATE` (in id order), re-runs the same rules, decrements stock with `stock_quantity >= n` guards, and writes the order + item snapshots in one transaction. Checkout refuses rather than clamps.
+- **Stripe owns payment only.** Sessions use inline `price_data` from the order rows (no Stripe catalogue), `client_reference_id` = `metadata.order_id` = order id, idempotency key per order, `expires_at` 31 min. Never pass `payment_method_types`. The client is `getStripe()` in `src/lib/stripe.ts` (lazy, pinned API version); redirect URLs come from `appOrigin()`, never request headers.
+- **Nothing outside the webhook sets `paid`.** `/checkout/complete` (route handler) looks up the order for the signed-in owner, asks Stripe's API about the session, and at most moves `pending` ⇒ `processing` (or `needs_review` on amount/currency/reference mismatch); it also empties the bag. `/checkout/cancel` expires the session and releases stock (`cancelled`), or records completion if Stripe says the session finished in another tab.
+- **Stock goes back at most once:** `releaseOrder` updates the order only `WHERE status IN (from) AND stock_released_at IS NULL` and restocks only if that matched. One `pending` order per user; a new checkout closes the old one first.
+- **Webhook (`src/app/api/stripe/webhook/route.ts`, logic in `src/lib/checkout-webhook.ts`) is the only writer of `paid`.** It verifies `Stripe-Signature` on the raw body (`request.text()`) with `STRIPE_WEBHOOK_SECRET` before parsing (bad/missing ⇒ 400), handles only `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed` and `.expired` (others ⇒ 200, ignored), and returns 500 on failure so Stripe retries.
+- **Idempotency is two-layered:** each event runs in one transaction that first inserts its id into `stripe_events` (`ON CONFLICT DO NOTHING`; no row ⇒ duplicate, no-op) and locks the order `FOR UPDATE`; then `planTransition` (pure, `checkout-core.ts`) decides from the current status, so out-of-order or equivalent events can't double-apply. `paid` never regresses; payment for an order whose stock was already returned, a mismatched amount/currency/reference, or a session the order no longer points to ⇒ `needs_review`.
+- After stock changes, invalidate `product:${slug}` and `products` (`updateTag` in actions, `revalidateTag(tag, { expire: 0 })` in route handlers).
 
 ## Database conventions
 
@@ -73,11 +84,12 @@ Follow these when extending the schema or adding queries.
 - **Taxonomy is one self-referencing table.** `categories.parent_id` points back at `categories.id`; a row with `parent_id IS NULL` is a department. Self-relations need an explicit `relationName` on both sides of `relations()` so Drizzle can tell parent from children.
 - **The UI renders against mapped types, not row types.** `src/lib/catalogue.ts` owns the `Product` / `Category` / `Stock` types the components import, and a private `toProduct()` maps DB rows onto them. Change the schema freely; absorb the difference in the mapper rather than editing components.
 - **Every exported query in `src/lib/catalogue.ts` is cached.** (The cart's `getCartProducts` is the deliberate exception — see Cart.) `cacheComponents` is enabled, so an uncached `await` makes the whole subtree dynamic. Each query in `catalogue.ts` declares `"use cache"`, `cacheLife("minutes")` (bounded because stock rides in the same entry) and `cacheTag("products", \`product:${slug}\`)`. Mutations should invalidate with `revalidateTag`. Arguments to a cached function become part of its cache key, so pass slugs and other scalars — never whole objects.
+- **Orders are financial records.** `orders.user_id` references `user` with `ON DELETE RESTRICT`; `order_items` snapshot slug, name, size and price so catalogue edits never change a past order (`product_id` becomes NULL if the product is deleted). `orders.status` is our lifecycle (`orderStatuses` in `schema.ts`, mirrored by `orders_status_check`); `stripe_payment_status` only records what Stripe last reported. CHECK constraints enforce totals, "paid ⇒ `paid_at` + PaymentIntent", "failed/expired/cancelled ⇒ `stock_released_at`", and a partial unique index allows one `pending` order per user. `stripe_events` is the webhook dedupe ledger (event id PK). Status changes only ever come from verified Stripe data, never the client.
 - **Ordering is explicit.** `WHERE slug IN (...)` has no ordering guarantee; `getProductsBySlugs` restores the requested order in JS. Curated homepage rows live as slug arrays in `src/lib/home-content.ts`, not as DB flags.
 
 ## Environment
 
-Copy `.env.example` to `.env.local`. Required: `DATABASE_URL` (Neon pooled string), `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`. `drizzle.config.ts` loads `.env.local` first, then `.env`. `.env*` is gitignored except `.env.example`.
+Copy `.env.example` to `.env.local`. Required: `DATABASE_URL` (Neon pooled string), `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `STRIPE_SECRET_KEY` (a sandbox restricted key `rk_test_…`; only read when checkout runs, so builds don't need it), `STRIPE_WEBHOOK_SECRET` (`whsec_…`; locally from `stripe listen`, in deployments from the Dashboard endpoint). `drizzle.config.ts` loads `.env.local` first, then `.env`. `.env*` is gitignored except `.env.example`.
 
 `neon init` writes its pulled variables into `.env`, so put local overrides in `.env.local` — it wins, and the next `neon env pull` will not clobber them.
 

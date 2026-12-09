@@ -1,0 +1,50 @@
+// Stripe webhook endpoint. The only source of payment confirmation.
+//
+// 1. The raw body is verified against the `Stripe-Signature` header with
+//    STRIPE_WEBHOOK_SECRET before anything is parsed or trusted. A missing or
+//    bad signature is a 400 and touches nothing.
+// 2. Only the Checkout Session events the current flow needs are handled;
+//    anything else is acknowledged (200) and ignored.
+// 3. Handled events are applied idempotently (see checkout-webhook.ts).
+//    A failure returns 500 so Stripe retries the event.
+
+import { revalidateTag } from "next/cache";
+import type Stripe from "stripe";
+import { type HandledEvent, isHandledEvent } from "@/lib/checkout-core";
+import { applyCheckoutEvent } from "@/lib/checkout-webhook";
+import { getStripe } from "@/lib/stripe";
+
+const json = (status: number, body: Record<string, unknown>) =>
+  Response.json(body, { status });
+
+export async function POST(request: Request) {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) {
+    console.error("[stripe-webhook] STRIPE_WEBHOOK_SECRET is not set");
+    return json(500, { error: "not configured" });
+  }
+
+  const signature = request.headers.get("stripe-signature");
+  if (!signature) return json(400, { error: "missing signature" });
+
+  // Verify the exact bytes Stripe signed: never re-serialised JSON.
+  const payload = await request.text();
+  let event: Stripe.Event;
+  try {
+    event = getStripe().webhooks.constructEvent(payload, signature, secret);
+  } catch {
+    return json(400, { error: "invalid signature" });
+  }
+
+  if (!isHandledEvent(event.type)) return json(200, { received: true, ignored: true });
+
+  try {
+    const result = await applyCheckoutEvent(event as Stripe.Event & { type: HandledEvent });
+    for (const slug of result.slugs) revalidateTag(`product:${slug}`, { expire: 0 });
+    if (result.slugs.length > 0) revalidateTag("products", { expire: 0 });
+    return json(200, { received: true, outcome: result.outcome });
+  } catch (error) {
+    console.error("[stripe-webhook] failed to apply", event.id, event.type, error);
+    return json(500, { error: "processing failed" });
+  }
+}
