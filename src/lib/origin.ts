@@ -1,9 +1,12 @@
+import { resolveAppUrl } from "./app-url";
+
 /**
- * The site URL from config: BETTER_AUTH_URL, else NEXT_PUBLIC_APP_URL. The
- * one place that decides which wins; undefined when neither is set.
+ * The site URL from config: BETTER_AUTH_URL, else NEXT_PUBLIC_APP_URL, else
+ * (on a Vercel preview only) the preview's branch address. The rule lives in
+ * `resolveAppUrl`; undefined when nothing applies.
  */
 export const configuredAppUrl = (): string | undefined =>
-  process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
+  resolveAppUrl(process.env);
 
 /**
  * The site's absolute origin, for links that leave the page: Stripe's

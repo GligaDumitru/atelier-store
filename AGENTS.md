@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`), a cookie-backed cart (`/cart`), Stripe Checkout for signed-in shoppers, order history (`/account/orders`, paginated, plus `/account/orders/[id]`), and the admin area (`/admin` layout and nav; product management at `/admin/products`, `/admin/products/new` and `/admin/products/[id]`; inventory at `/admin/stock`; Categories and Orders sections are placeholders so far) exist. Payment is confirmed only by the Stripe webhook (`/api/stripe/webhook`). No reviews or product variants. No social login, password reset, email verification or 2FA yet.
 
-Node 22 or later (`engines` in `package.json`); CI runs Node 24.
+Node 22 or 24 (`engines` in `package.json` is `>=22 <25`); CI and Vercel run Node 24. The cap keeps Vercel from picking a newer major than CI; raise both together.
 
 ## Commands
 
@@ -30,6 +30,16 @@ Node 22 or later (`engines` in `package.json`); CI runs Node 24.
 - Also on PRs: CodeQL (`.github/workflows/codeql.yml`, `security-extended` queries for TypeScript and the workflows) and Claude review (`.github/workflows/claude-review.yml`, `anthropics/claude-code-action@v1` on the owner's subscription via the `CLAUDE_CODE_OAUTH_TOKEN` secret; skips drafts, forks and Dependabot). On later pushes it re-checks its own unresolved inline findings; ones it judges fixed get a "Rechecked … fixed" reply and are resolved by a scripted workflow step, not by the model. Dependabot (`.github/dependabot.yml`) opens grouped weekly npm and monthly Actions updates; alerts and security updates are on in repo settings.
 - `main` is protected by the "Protect main" repository ruleset, which has no bypass, admins included. There are no direct or force pushes and no branch deletion. Changes land through a squash-merged PR that is up to date with `main`, with these checks green: `Lint, typecheck, test, build`, `Analyze (javascript-typescript)`, `Analyze (actions)` and `review`. Every review thread must be resolved, and no CodeQL high or error alerts may be open. Head branches are deleted on merge.
 - `npm run auth:set-role -- <email> <customer|admin>` — the only way to change a role; also ends that user's sessions.
+
+## Branches, commits and PR titles
+
+The owner uses [Conventional Commits](https://www.conventionalcommits.org/) for branch names and PR titles. Follow it for every new branch and PR.
+
+- **Types:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. Pick by what the change does for the store, not by which files it touches (a migration that adds a feature is `feat`).
+- **Branch:** `<type>/<short-kebab-description>`, e.g. `feat/hosting-environments`, `fix/cart-stock-clamp`, `ci/preview-db-cleanup`.
+- **PR title:** `<type>(<optional scope>): <summary>`, lowercase after the colon, imperative, no trailing period, e.g. `feat(hosting): host on Vercel with a guarded migration wrapper`. Add `!` after the type or scope for a breaking change (`feat(checkout)!: …`). Scopes are areas of the app, such as `cart`, `checkout`, `admin`, `auth`, `catalogue`, `hosting`, `db`.
+- **Commits:** PRs are squash merged, so the PR title becomes the commit on `main`. Commits on a branch should use the same format, but only the title is load bearing.
+- Dependabot's own branches (`dependabot/…`) and titles are exempt; `vercel.json`'s `ignoreCommand` matches its `dependabot/*` prefix.
 
 ## Next.js version caveat
 

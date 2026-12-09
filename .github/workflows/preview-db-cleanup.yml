@@ -1,0 +1,185 @@
+# Deletes the Neon database branch of a preview once nothing needs it.
+#
+# The Neon integration on Vercel creates `preview/<git branch>` in the dev
+# project the first time a branch gets a preview. The free plan caps the
+# project at 10 branches, so this workflow gives the slot back:
+#
+#   - when a PR is closed or merged (its head branch),
+#   - when a Git branch is deleted,
+#   - once a day, for any `preview/*` branch whose Git branch no longer exists
+#     (catches branches pushed without a PR, or a missed event).
+#   - on demand from the Actions tab, which runs the same sweep.
+#
+# Only branches the Vercel integration created (`creation_source: vercel`),
+# named `preview/...`, and neither default nor protected are ever deleted.
+# A branch that is already gone counts as success.
+#
+# Needs the repository secret `NEON_API_KEY` and the repository variable
+# `NEON_DEV_PROJECT_ID` (the dev project, never production). Without them it
+# warns and does nothing. Branch names reach the shell only through `env:`.
+#
+# `delete` and `schedule` always run the copy of this file on `main`, so those
+# two triggers start working once this file is merged.
+
+name: Preview DB cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  delete:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per Git branch, so a PR merge and the branch delete that follows
+  # don't race. Never cancel: a half finished delete is fine to repeat.
+  group: preview-db-cleanup-${{ github.head_ref || (github.event_name == 'delete' && github.event.ref) || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete unused preview database branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Forks never had a preview branch, and Dependabot branches get no
+    # preview (see vercel.json); neither run receives our secrets anyway.
+    if: >-
+      (github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && !startsWith(github.head_ref, 'dependabot/'))
+      || (github.event_name == 'delete'
+        && github.event.ref_type == 'branch'
+        && !startsWith(github.event.ref, 'dependabot/'))
+      || github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Delete preview branches
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_DEV_PROJECT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BRANCH: ${{ github.head_ref }}
+          DELETED_BRANCH: ${{ github.event.ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Let a failed API call inside $(...) stop the run, not pass as empty.
+          shopt -s inherit_errexit
+
+          if [ -z "${NEON_API_KEY:-}" ] || [ -z "${NEON_PROJECT_ID:-}" ]; then
+            echo "::warning title=Preview DB cleanup skipped::Add the NEON_API_KEY secret and the NEON_DEV_PROJECT_ID variable to clean up preview database branches."
+            exit 0
+          fi
+
+          api="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}"
+          body="$(mktemp)"
+
+          # GET a Neon API path; prints the body, fails on anything but 200.
+          neon_get() {
+            local code
+            code="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+              --header "Authorization: Bearer ${NEON_API_KEY}" \
+              --header "Accept: application/json" \
+              "${api}$1")"
+            if [ "$code" != "200" ]; then
+              echo "::error::Neon API GET returned HTTP $code" >&2
+              cat "$body" >&2
+              return 1
+            fi
+            cat "$body"
+          }
+
+          # Every branch the integration may delete, as JSON lines {id, name},
+          # following pagination. $1 is an optional name search.
+          deletable_branches() {
+            local query="limit=100" cursor="" page next
+            if [ -n "${1:-}" ]; then
+              query="${query}&search=$(jq -rn --arg s "$1" '$s|@uri')"
+            fi
+            while :; do
+              page="$(neon_get "/branches?${query}${cursor:+&cursor=$(jq -rn --arg c "$cursor" '$c|@uri')}")" || return 1
+              jq -c '.branches[]
+                | select(.name | startswith("preview/"))
+                | select(.creation_source == "vercel")
+                | select((.default // false) == false and (.protected // false) == false)
+                | {id, name}' <<<"$page"
+              next="$(jq -r '.pagination.next // empty' <<<"$page")"
+              if [ -z "$next" ] || [ "$next" = "$cursor" ] || [ "$(jq '.branches | length' <<<"$page")" = "0" ]; then
+                break
+              fi
+              cursor="$next"
+            done
+          }
+
+          # Delete one branch by id. Gone already counts as success; a branch
+          # busy with another operation (423) is retried for a while.
+          delete_branch() {
+            local id="$1" name="$2" code attempt
+            for attempt in 1 2 3 4 5 6; do
+              code="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+                --request DELETE \
+                --header "Authorization: Bearer ${NEON_API_KEY}" \
+                --header "Accept: application/json" \
+                "${api}/branches/${id}")"
+              case "$code" in
+                200) echo "Deleted Neon branch '${name}' (${id})."; return 0 ;;
+                404) echo "Neon branch '${name}' (${id}) was already gone."; return 0 ;;
+                423) echo "Neon branch '${name}' is busy, retrying in 10s (attempt ${attempt})."; sleep 10 ;;
+                *) echo "::error::Deleting Neon branch '${name}' returned HTTP $code"; cat "$body" >&2; return 1 ;;
+              esac
+            done
+            echo "::error::Neon branch '${name}' stayed busy; the daily sweep will try again."
+            return 1
+          }
+
+          # One Git branch: find its preview branch by exact name and delete it.
+          cleanup_one() {
+            local target="preview/$1" matches
+            matches="$(deletable_branches "$target" | jq -c --arg n "$target" 'select(.name == $n)')" || return 1
+            if [ -z "$matches" ]; then
+              echo "No Neon branch named '${target}'; nothing to delete."
+              return 0
+            fi
+            while IFS= read -r row; do
+              delete_branch "$(jq -r .id <<<"$row")" "$(jq -r .name <<<"$row")"
+            done <<<"$matches"
+          }
+
+          # Every preview branch whose Git branch no longer exists.
+          sweep() {
+            local default git_branches rows row name git_branch failed=0
+            default="$(gh api "repos/${REPO}" --jq .default_branch)" || return 1
+            git_branches="$(gh api --paginate "repos/${REPO}/branches?per_page=100" --jq '.[].name')" || return 1
+            # An empty or partial list would make every preview look orphaned.
+            if ! grep -Fxq -- "$default" <<<"$git_branches"; then
+              echo "::error::The Git branch list from GitHub is missing '${default}'; refusing to sweep."
+              return 1
+            fi
+            rows="$(deletable_branches "")" || return 1
+            if [ -z "$rows" ]; then
+              echo "No preview branches in the dev project."
+              return 0
+            fi
+            while IFS= read -r row; do
+              name="$(jq -r .name <<<"$row")"
+              git_branch="${name#preview/}"
+              if grep -Fxq -- "$git_branch" <<<"$git_branches"; then
+                echo "Keeping '${name}': Git branch '${git_branch}' still exists."
+              else
+                delete_branch "$(jq -r .id <<<"$row")" "$name" || failed=1
+              fi
+            done <<<"$rows"
+            return "$failed"
+          }
+
+          case "$EVENT_NAME" in
+            pull_request) cleanup_one "$PR_BRANCH" ;;
+            delete)       cleanup_one "$DELETED_BRANCH" ;;
+            *)            sweep ;;
+          esac
