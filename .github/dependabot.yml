@@ -1,0 +1,34 @@
+# Dependency update PRs. Security updates (for known vulnerabilities) are
+# enabled in the repository settings and are opened regardless of this
+# schedule; these are routine version bumps, grouped to keep the PR count low.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Patch and minor bumps of dev tooling in one PR.
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+      # Patch bumps of runtime dependencies in one PR. Minor and major bumps
+      # (Next.js, Better Auth, Drizzle, Stripe) come one per PR so each can be
+      # read against its changelog.
+      production-patches:
+        dependency-type: production
+        update-types: [patch]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
