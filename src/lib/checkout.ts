@@ -19,6 +19,7 @@ import {
   type StripePaymentStatus,
   stripePaymentStatuses,
 } from "@/db/schema";
+import { isUniqueViolation } from "@/db/errors";
 import { type Tx, withTransaction } from "@/db/tx";
 import { type Cart, type CartLine, cartContains } from "@/lib/cart-core";
 import {
@@ -57,14 +58,6 @@ export type ReservedOrder = {
   lines: { name: string; size: string | null; unitPriceCents: number; quantity: number }[];
   /** Slugs whose stock changed, for cache invalidation. */
   slugs: string[];
-};
-
-const isUniqueViolation = (error: unknown, constraint: string): boolean => {
-  for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
-    const { code, constraint: name } = e as { code?: string; constraint?: string };
-    if (code === "23505" && name === constraint) return true;
-  }
-  return false;
 };
 
 /**
