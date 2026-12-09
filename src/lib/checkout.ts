@@ -8,7 +8,7 @@
 
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/db";
 import {
@@ -20,9 +20,11 @@ import {
   stripePaymentStatuses,
 } from "@/db/schema";
 import { type Tx, withTransaction } from "@/db/tx";
-import type { Cart } from "@/lib/cart-core";
+import { type Cart, type CartLine, cartContains } from "@/lib/cart-core";
 import {
   CHECKOUT_TTL_MS,
+  RECENT_PURCHASE_MS,
+  SESSION_TTL_MS,
   CURRENCY,
   draftOrder,
   INTEGRATION_IDENTIFIER,
@@ -36,7 +38,11 @@ import { appOrigin, getStripe } from "@/lib/stripe";
 
 /** A reason checkout can't go ahead that the shopper should read. */
 export class CheckoutRefusal extends Error {
-  constructor(readonly messages: string[]) {
+  constructor(
+    readonly messages: string[],
+    /** `bag`: the bag itself can't be bought as is (stock, sizes, prices). */
+    readonly reason: "bag" | "other" = "other",
+  ) {
     super(messages.join(" "));
     this.name = "CheckoutRefusal";
   }
@@ -99,7 +105,7 @@ export async function reserveOrder(
       );
 
       const result = draftOrder(cart, locked);
-      if (!result.ok) throw new CheckoutRefusal(result.messages);
+      if (!result.ok) throw new CheckoutRefusal(result.messages, "bag");
       const { draft } = result;
 
       for (const [productId, quantity] of draft.reservations) {
@@ -113,7 +119,7 @@ export async function reserveOrder(
           .returning({ id: products.id });
         // Unreachable while the rows are locked; kept as a hard stop.
         if (taken.length === 0) {
-          throw new CheckoutRefusal(["An item in your bag just sold out."]);
+          throw new CheckoutRefusal(["An item in your bag just sold out."], "bag");
         }
       }
 
@@ -244,7 +250,8 @@ export async function openCheckoutSession(order: ReservedOrder): Promise<string>
             },
           },
         ],
-        expires_at: Math.floor(order.expiresAt.getTime() / 1000),
+        // From now, not from the reservation, so the minimum always holds.
+        expires_at: Math.floor((Date.now() + SESSION_TTL_MS) / 1000),
         success_url: `${origin}/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/checkout/cancel?order=${order.id}`,
         integration_identifier: INTEGRATION_IDENTIFIER,
@@ -273,7 +280,11 @@ export async function openCheckoutSession(order: ReservedOrder): Promise<string>
   try {
     saved = await db
       .update(orders)
-      .set({ stripeCheckoutSessionId: session.id, updatedAt: new Date() })
+      .set({
+        stripeCheckoutSessionId: session.id,
+        expiresAt: new Date(session.expires_at * 1000),
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(orders.id, order.id),
@@ -410,25 +421,57 @@ const openOrderColumns = {
 
 /**
  * Closes every `pending` order of this user so a new checkout can start.
- * `completedOrderId` is set when Stripe says one of them was already paid
- * for (e.g. in another tab), so the caller can stop a second purchase.
+ * Restocked slugs are pushed into `released` as each order closes, so the
+ * caller can invalidate them even if a later one throws. Returns the id of
+ * an order Stripe says was already paid for (e.g. in another tab).
  */
 export async function closePendingCheckouts(
   userId: string,
-): Promise<{ slugs: string[]; completedOrderId: string | null }> {
+  released: string[],
+): Promise<{ completedOrderId: string | null }> {
   const pending = await db.query.orders.findMany({
     columns: openOrderColumns,
     where: and(eq(orders.userId, userId), eq(orders.status, "pending")),
   });
 
-  const slugs: string[] = [];
   let completedOrderId: string | null = null;
   for (const order of pending) {
     const closed = await closeCheckout(order);
-    slugs.push(...closed.slugs);
+    released.push(...closed.slugs);
     if (closed.outcome === "completed") completedOrderId = order.id;
   }
-  return { slugs, completedOrderId };
+  return { completedOrderId };
+}
+
+/** The items of an order, as cart lines. */
+export async function orderLines(orderId: string): Promise<CartLine[]> {
+  return db
+    .select({ slug: orderItems.slug, size: orderItems.size, quantity: orderItems.quantity })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, orderId));
+}
+
+/**
+ * A recent `processing` / `paid` order of this user whose items are all
+ * still in `cart` — most likely paid in a tab that never reached the success
+ * page, so the bag was never emptied. Null when there is none.
+ */
+export async function findRecentPurchaseInCart(
+  userId: string,
+  cart: Cart,
+): Promise<string | null> {
+  const recent = await db.query.orders.findMany({
+    columns: { id: true },
+    with: { items: { columns: { slug: true, size: true, quantity: true } } },
+    where: and(
+      eq(orders.userId, userId),
+      inArray(orders.status, ["processing", "paid"]),
+      gte(orders.createdAt, new Date(Date.now() - RECENT_PURCHASE_MS)),
+    ),
+    orderBy: desc(orders.createdAt),
+    limit: 5,
+  });
+  return recent.find((order) => cartContains(cart, order.items))?.id ?? null;
 }
 
 /** This user's order behind a Stripe session id, or undefined. */

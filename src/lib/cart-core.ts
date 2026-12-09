@@ -403,3 +403,33 @@ export function prepareForChange(
     }),
   };
 }
+
+/**
+ * The cart minus what an order bought: each bought line (slug + size) is
+ * reduced by the quantity ordered, and dropped at zero. Lines the shopper
+ * added after checkout started are kept.
+ */
+export function removePurchased(cart: Cart, bought: CartLine[]): Cart {
+  const remaining = new Map<string, number>();
+  for (const line of bought) {
+    const key = keyOf(line);
+    remaining.set(key, (remaining.get(key) ?? 0) + line.quantity);
+  }
+  return {
+    lines: cart.lines.flatMap((line) => {
+      const key = keyOf(line);
+      const take = Math.min(line.quantity, remaining.get(key) ?? 0);
+      if (take === 0) return [line];
+      remaining.set(key, (remaining.get(key) ?? 0) - take);
+      return line.quantity > take ? [{ ...line, quantity: line.quantity - take }] : [];
+    }),
+  };
+}
+
+/** Whether every line of an order is still fully in the cart. */
+export const cartContains = (cart: Cart, bought: CartLine[]): boolean =>
+  bought.length > 0 &&
+  bought.every((item) => {
+    const line = cart.lines.find((candidate) => keyOf(candidate) === keyOf(item));
+    return line !== undefined && line.quantity >= item.quantity;
+  });

@@ -15,6 +15,14 @@ export const SHIPPING_CENTS = 0;
  * requires at least 30 minutes; one extra minute absorbs clock skew.
  */
 export const CHECKOUT_TTL_MS = 31 * 60 * 1000;
+/**
+ * Lifetime asked of Stripe, computed when the session is created. Two
+ * minutes over Stripe's 30-minute minimum covers one SDK retry (20 s
+ * timeout, see src/lib/stripe.ts) resending the same `expires_at`.
+ */
+export const SESSION_TTL_MS = 32 * 60 * 1000;
+/** A paid order this recent whose items are all still in the bag triggers a warning. */
+export const RECENT_PURCHASE_MS = 60 * 60 * 1000;
 /** Countries Stripe Checkout may collect a shipping address for. */
 export const SHIPPING_COUNTRIES = ["US", "CA", "GB"] as const;
 /** Tags this integration's sessions in the Stripe Dashboard. */

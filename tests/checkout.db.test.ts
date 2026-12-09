@@ -198,6 +198,21 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
     await checkout.releaseOrder(order.id, "cancelled");
   });
 
+  it("finds a recent paid order whose items are still in the bag", async () => {
+    await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+    const user = await makeUser("recent");
+    const order = await checkout.reserveOrder(user, bag(2));
+    await db
+      .update(schema.orders)
+      .set({ status: "paid", paidAt: new Date(), stripePaymentIntentId: `pi_test_${runId}_recent` })
+      .where(drizzle.eq(schema.orders.id, order.id));
+
+    expect(await checkout.findRecentPurchaseInCart(user.id, bag(2))).toBe(order.id);
+    // Bag already emptied of those items (or fewer of them): no warning.
+    expect(await checkout.findRecentPurchaseInCart(user.id, bag(1))).toBeNull();
+    expect(await checkout.findRecentPurchaseInCart(user.id, { lines: [] })).toBeNull();
+  });
+
   describe("webhook events", () => {
     let n = 0;
     const event = (

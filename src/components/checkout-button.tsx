@@ -18,8 +18,9 @@ export function CheckoutButton() {
 
   return (
     <form action={formAction} className="flex flex-col gap-2">
+      {state.confirm && <input type="hidden" name="confirm" value="repeat" />}
       <button type="submit" className="btn btn-primary btn-block" disabled={pending}>
-        {pending ? "Starting checkout…" : "Checkout"}
+        {pending ? "Starting checkout…" : state.confirm ? "Buy again anyway" : "Checkout"}
       </button>
       <LiveStatus
         message={state.message}

@@ -75,6 +75,28 @@ describe("POST /api/stripe/webhook", () => {
     expect((await post(body, signed(body))).status).toBe(500);
   });
 
+  it("reports a missing API key as a config error, not a bad signature", async () => {
+    vi.resetModules();
+    const saved = process.env.STRIPE_SECRET_KEY;
+    delete process.env.STRIPE_SECRET_KEY;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { POST: fresh } = await import("@/app/api/stripe/webhook/route");
+      const body = eventBody("checkout.session.completed");
+      const response = await fresh(
+        new Request("http://localhost/api/stripe/webhook", {
+          method: "POST",
+          body,
+          headers: { "stripe-signature": signed(body) },
+        }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ error: "not configured" });
+    } finally {
+      process.env.STRIPE_SECRET_KEY = saved;
+    }
+  });
+
   it("refuses to run without a webhook secret", async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET;
     vi.spyOn(console, "error").mockImplementation(() => {});

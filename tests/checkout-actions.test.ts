@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getCartProducts: vi.fn(),
   closePendingCheckouts: vi.fn(),
   reserveOrder: vi.fn(),
+  findRecentPurchaseInCart: vi.fn(),
   openCheckoutSession: vi.fn(),
   updateTag: vi.fn(),
   refresh: vi.fn(),
@@ -39,18 +40,33 @@ vi.mock("@/lib/session", () => ({
     return mocks.user;
   },
 }));
-vi.mock("@/lib/cart", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/cart")>()),
-  getCartProducts: mocks.getCartProducts,
-}));
+vi.mock("@/lib/cart", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/cart")>();
+  const { reconcile } = await import("@/lib/cart-core");
+  return {
+    ...actual,
+    getCartProducts: mocks.getCartProducts,
+    // The real one calls the module-internal (unmocked) getCartProducts.
+    saveReconciledCart: async () => {
+      const cart = await actual.readCartCookie();
+      const view = reconcile(cart, await mocks.getCartProducts(cart.lines.map((l) => l.slug)));
+      await actual.writeCartCookie(view.cart);
+      return view;
+    },
+  };
+});
 vi.mock("@/lib/checkout", async () => {
   class CheckoutRefusal extends Error {
-    constructor(readonly messages: string[]) {
+    constructor(
+      readonly messages: string[],
+      readonly reason: "bag" | "other" = "other",
+    ) {
       super(messages.join(" "));
     }
   }
   return {
     CheckoutRefusal,
+    findRecentPurchaseInCart: mocks.findRecentPurchaseInCart,
     closePendingCheckouts: mocks.closePendingCheckouts,
     reserveOrder: mocks.reserveOrder,
     openCheckoutSession: mocks.openCheckoutSession,
@@ -58,15 +74,22 @@ vi.mock("@/lib/checkout", async () => {
 });
 
 const { startCheckout } = await import("@/app/checkout/actions");
+const { initialCheckoutState } = await import("@/lib/checkout-state");
 const { CheckoutRefusal } = await import("@/lib/checkout");
 
 const tote: CartProduct = { slug: "woven-leather-tote", name: "Woven Leather Tote", priceCents: 165000, stockQuantity: 2, sizes: null };
 const setCart = (quantity: number) =>
   jar.set("cart", JSON.stringify({ v: 1, lines: [{ s: tote.slug, z: null, q: quantity, p: 1 }] }));
 
-const run = async () => {
+const form = (fields: Record<string, string> = {}) => {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  return data;
+};
+
+const run = async (fields?: Record<string, string>) => {
   try {
-    return { state: await startCheckout() };
+    return { state: await startCheckout(initialCheckoutState, form(fields)) };
   } catch (error) {
     if (error instanceof Redirect) return { redirect: error.url };
     throw error;
@@ -78,7 +101,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.user = { id: "u1", email: "a@example.com", name: "A", role: "customer", createdAt: new Date() };
   mocks.getCartProducts.mockImplementation(async () => new Map([[tote.slug, tote]]));
-  mocks.closePendingCheckouts.mockResolvedValue({ slugs: [], completedOrderId: null });
+  mocks.closePendingCheckouts.mockResolvedValue({ completedOrderId: null });
+  mocks.findRecentPurchaseInCart.mockResolvedValue(null);
   mocks.reserveOrder.mockResolvedValue({ id: "order-1", slugs: [tote.slug] });
   mocks.openCheckoutSession.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
 });
@@ -97,18 +121,31 @@ describe("startCheckout", () => {
     expect(mocks.getCartProducts).not.toHaveBeenCalled();
   });
 
-  it("refuses when fresh stock no longer covers the bag", async () => {
+  it("updates the bag instead of refusing forever when stock fell", async () => {
     setCart(3); // only 2 in stock
     const { state } = await run();
-    expect(state).toMatchObject({ ok: false, message: "Your bag has changed. Review it and try again." });
+    expect(state).toMatchObject({ ok: false });
+    expect(state!.message).toMatch(/^We updated your bag\. Only 2 Woven Leather Tote available right now/);
     expect(mocks.reserveOrder).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalled();
+    // Saved as buyable now, so the next click goes through.
+    expect(JSON.parse(jar.get("cart")!).lines).toEqual([{ s: tote.slug, z: null, q: 2 }]);
+    expect(await run()).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
+  });
+
+  it("drops a sold-out line the cart page can't show", async () => {
+    const soldOut: CartProduct = { slug: "silk-scarf", name: "Silk Scarf", priceCents: 100, stockQuantity: 0, sizes: null };
+    mocks.getCartProducts.mockImplementation(async () => new Map([[tote.slug, tote], [soldOut.slug, soldOut]]));
+    jar.set("cart", JSON.stringify({ v: 1, lines: [{ s: tote.slug, z: null, q: 1 }, { s: soldOut.slug, z: null, q: 1 }] }));
+    const { state } = await run();
+    expect(state!.message).toContain("Silk Scarf is sold out right now.");
+    expect(JSON.parse(jar.get("cart")!).lines).toEqual([{ s: tote.slug, z: null, q: 1 }]);
   });
 
   it("reserves from the cookie's lines only and redirects to Stripe", async () => {
     setCart(2);
     expect(await run()).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
-    expect(mocks.closePendingCheckouts).toHaveBeenCalledWith("u1");
+    expect(mocks.closePendingCheckouts).toHaveBeenCalledWith("u1", expect.any(Array));
     // The cookie's stray `p` (price) field never reaches reservation.
     expect(mocks.reserveOrder).toHaveBeenCalledWith(mocks.user, {
       lines: [{ slug: tote.slug, size: null, quantity: 2 }],
@@ -118,21 +155,43 @@ describe("startCheckout", () => {
     expect(jar.has("cart")).toBe(true);
   });
 
-  it("stops a second purchase when the open checkout was already paid", async () => {
+  it("asks before buying again when the open checkout was already paid", async () => {
     setCart(1);
-    mocks.closePendingCheckouts.mockResolvedValue({ slugs: [], completedOrderId: "paid-order" });
+    mocks.closePendingCheckouts.mockResolvedValue({ completedOrderId: "paid-order" });
     const { state } = await run();
-    expect(state).toMatchObject({ ok: false, href: "/account/orders/paid-order" });
+    expect(state).toMatchObject({ ok: false, href: "/account/orders/paid-order", confirm: true });
     expect(mocks.reserveOrder).not.toHaveBeenCalled();
     // The bag is left for the shopper to decide.
     expect(jar.has("cart")).toBe(true);
   });
 
+  it("asks before buying again when these items were paid moments ago", async () => {
+    setCart(1);
+    mocks.findRecentPurchaseInCart.mockResolvedValue("paid-elsewhere");
+    const { state } = await run();
+    expect(state).toMatchObject({ href: "/account/orders/paid-elsewhere", confirm: true });
+    expect(mocks.reserveOrder).not.toHaveBeenCalled();
+
+    // Confirmed: goes ahead without asking again.
+    expect(await run({ confirm: "repeat" })).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
+  });
+
+  it("invalidates stock released before a later close failed", async () => {
+    setCart(1);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.closePendingCheckouts.mockImplementation(async (_id: string, released: string[]) => {
+      released.push("released-earlier");
+      throw new Error("stripe down");
+    });
+    await run();
+    expect(mocks.updateTag).toHaveBeenCalledWith("product:released-earlier");
+  });
+
   it("shows a refusal from the locked re-check", async () => {
     setCart(1);
-    mocks.reserveOrder.mockRejectedValue(new CheckoutRefusal(["An item in your bag just sold out."]));
+    mocks.reserveOrder.mockRejectedValue(new CheckoutRefusal(["You already have a checkout in progress."]));
     const { state } = await run();
-    expect(state).toMatchObject({ ok: false, message: "An item in your bag just sold out." });
+    expect(state).toMatchObject({ ok: false, message: "You already have a checkout in progress." });
     expect(mocks.openCheckoutSession).not.toHaveBeenCalled();
   });
 

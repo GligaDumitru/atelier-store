@@ -9,7 +9,7 @@
 //    A failure returns 500 so Stripe retries the event.
 
 import { revalidateTag } from "next/cache";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { type HandledEvent, isHandledEvent } from "@/lib/checkout-core";
 import { applyCheckoutEvent } from "@/lib/checkout-webhook";
 import { getStripe } from "@/lib/stripe";
@@ -27,13 +27,25 @@ export async function POST(request: Request) {
   const signature = request.headers.get("stripe-signature");
   if (!signature) return json(400, { error: "missing signature" });
 
+  let stripe: Stripe;
+  try {
+    stripe = getStripe();
+  } catch (error) {
+    console.error("[stripe-webhook] Stripe client unavailable", error);
+    return json(500, { error: "not configured" });
+  }
+
   // Verify the exact bytes Stripe signed: never re-serialised JSON.
   const payload = await request.text();
   let event: Stripe.Event;
   try {
-    event = getStripe().webhooks.constructEvent(payload, signature, secret);
-  } catch {
-    return json(400, { error: "invalid signature" });
+    event = stripe.webhooks.constructEvent(payload, signature, secret);
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
+      return json(400, { error: "invalid signature" });
+    }
+    console.error("[stripe-webhook] could not verify event", error);
+    return json(500, { error: "verification failed" });
   }
 
   if (!isHandledEvent(event.type)) return json(200, { received: true, ignored: true });

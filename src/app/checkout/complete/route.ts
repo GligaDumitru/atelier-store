@@ -8,9 +8,8 @@
 
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
-import { emptyCart } from "@/lib/cart-core";
-import { writeCartCookie } from "@/lib/cart";
-import { findOrderBySession, recordCompletedSession } from "@/lib/checkout";
+import { removePurchasedFromCart } from "@/lib/cart";
+import { findOrderBySession, orderLines, recordCompletedSession } from "@/lib/checkout";
 import { isCheckoutSessionId } from "@/lib/checkout-core";
 import { requireUser } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
@@ -40,10 +39,15 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // The bag was bought (or is being paid for): empty it. Stock was already
-  // taken by the reservation, so nothing else changes here.
+  // These items were bought (or are being paid for): take them out of the
+  // bag, once, keeping anything added since checkout started. Stock was
+  // already taken by the reservation, so nothing else changes here.
   if (complete) {
-    await writeCartCookie(emptyCart());
+    try {
+      await removePurchasedFromCart(order.id, await orderLines(order.id));
+    } catch (error) {
+      console.error("[checkout] could not update bag", order.id, error);
+    }
   }
 
   redirect(`/account/orders/${order.id}`);

@@ -2,18 +2,21 @@
 
 // Starts Stripe Checkout for the signed-in shopper's bag.
 //
-// The form sends nothing: the bag comes from the cart cookie (untrusted, only
-// slugs, sizes and quantities) and every price, total and stock figure from
-// PostgreSQL. Stock is checked twice — a fresh read before anything is
-// written, then again under row locks while it is reserved.
+// The bag comes from the cart cookie (untrusted, only slugs, sizes and
+// quantities) and every price, total and stock figure from PostgreSQL. The
+// form sends one thing — that the shopper confirmed buying the same items
+// again — which changes no price or quantity. Stock is checked twice: a
+// fresh read before anything is written, then again under row locks while it
+// is reserved.
 
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCartProducts, readCartCookie } from "@/lib/cart";
+import { getCartProducts, readCartCookie, saveReconciledCart } from "@/lib/cart";
 import { reconcile } from "@/lib/cart-core";
 import {
   CheckoutRefusal,
   closePendingCheckouts,
+  findRecentPurchaseInCart,
   openCheckoutSession,
   reserveOrder,
 } from "@/lib/checkout";
@@ -22,27 +25,48 @@ import { requireUser } from "@/lib/session";
 
 const UNAVAILABLE = "Checkout is unavailable right now. Try again.";
 
-const refuse = (message: string): CheckoutState => ({
+const refuse = (message: string, extra: Partial<CheckoutState> = {}): CheckoutState => ({
   ok: false,
   message,
   at: Date.now(),
+  ...extra,
 });
 
-// Takes no arguments: nothing the form could send is trusted.
-export async function startCheckout(): Promise<CheckoutState> {
+/**
+ * The bag can't be bought as it stands: save what can be bought right now
+ * (so the shopper is never stuck with lines /cart can't show) and say what
+ * changed. The next click checks out the updated bag.
+ */
+async function updatedBag(fallback: string): Promise<CheckoutState> {
+  refresh(); // re-render /cart with the saved bag
+  try {
+    const view = await saveReconciledCart();
+    if (view.lines.length === 0) return refuse("Nothing in your bag is available right now.");
+    const changes = view.notices.length > 0 ? `${view.notices.join(" ")} ` : "";
+    return refuse(`We updated your bag. ${changes}Review it and check out again.`);
+  } catch (error) {
+    console.error("[checkout] could not update bag", error);
+    return refuse(fallback);
+  }
+}
+
+export async function startCheckout(
+  _previous: CheckoutState,
+  formData: FormData,
+): Promise<CheckoutState> {
   // Server actions are public endpoints: check here, not in the page.
   const user = await requireUser("/cart");
+  const confirmedRepeat = formData.get("confirm") === "repeat";
 
   const cart = await readCartCookie();
   if (cart.lines.length === 0) return refuse("Your bag is empty.");
 
-  // 1. Fresh (uncached) read: refuse before touching anything if the bag
-  //    can't be bought exactly as shown.
+  // 1. Fresh (uncached) read: if the bag can't be bought exactly as shown,
+  //    update it and let the shopper review before anything is reserved.
   try {
     const view = reconcile(cart, await getCartProducts(cart.lines.map((l) => l.slug)));
     if (view.notices.length > 0 || view.lines.length === 0) {
-      refresh(); // re-render /cart so its notices show what changed
-      return refuse("Your bag has changed. Review it and try again.");
+      return updatedBag("Your bag has changed. Review it and try again.");
     }
   } catch (error) {
     console.error("[checkout] product read failed", error);
@@ -53,25 +77,30 @@ export async function startCheckout(): Promise<CheckoutState> {
   const changed: string[] = [];
   try {
     // 2. One open checkout per shopper: close (and restock) any earlier one.
-    const closed = await closePendingCheckouts(user.id);
-    changed.push(...closed.slugs);
-    if (closed.completedOrderId) {
-      // Paid in another tab without reaching the success page. Don't open a
-      // second payment for the same bag behind the shopper's back.
+    const { completedOrderId } = await closePendingCheckouts(user.id, changed);
+
+    // 3. Paid for these same items moments ago (e.g. in a tab that never
+    //    reached the success page)? Ask before opening a second payment.
+    const paidOrderId =
+      completedOrderId ?? (confirmedRepeat ? null : await findRecentPurchaseInCart(user.id, cart));
+    if (paidOrderId && !confirmedRepeat) {
       invalidate(changed);
-      return {
-        ...refuse("You've just paid for an order in another tab. Check it before buying again."),
-        href: `/account/orders/${closed.completedOrderId}`,
-      };
+      return refuse("You've just paid for these items. Check that order before buying them again.", {
+        href: `/account/orders/${paidOrderId}`,
+        confirm: true,
+      });
     }
-    // 3. Lock, re-check and reserve stock; write the order from DB prices.
+
+    // 4. Lock, re-check and reserve stock; write the order from DB prices.
     const order = await reserveOrder(user, cart);
     changed.push(...order.slugs);
-    // 4. Stripe session priced from the order rows.
+    // 5. Stripe session priced from the order rows.
     url = await openCheckoutSession(order);
   } catch (error) {
     invalidate(changed);
     if (error instanceof CheckoutRefusal) {
+      // Stock moved between the fresh read and the locked one.
+      if (error.reason === "bag") return updatedBag(error.message);
       refresh();
       return refuse(error.message);
     }

@@ -18,6 +18,9 @@ export function getStripe(): Stripe {
     // Pinned so a Dashboard default change can't alter payloads under us.
     apiVersion: "2026-11-18.endive",
     appInfo: { name: "atelier-store" },
+    // Bounded so a retry still fits the session's expires_at slack.
+    timeout: 20_000,
+    maxNetworkRetries: 1,
   });
   return client;
 }
