@@ -1,0 +1,101 @@
+"use server";
+
+// Admin stock changes, used by /admin/stock and the product edit page. Server
+// actions are public POST endpoints, so the admin check comes first, before
+// any input is read; every field then goes through `parseStockChange`.
+
+import { refresh, updateTag } from "next/cache";
+import { type FieldErrors, parseId, parseStockChange, type StockField } from "@/lib/admin-core";
+import { changeStock } from "@/lib/admin";
+import { requireAdmin } from "@/lib/session";
+
+export type StockFormState = {
+  /** Changes on every result, so the form re-renders. */
+  at?: number;
+  ok?: boolean;
+  message?: string;
+  errors?: FieldErrors<StockField>;
+  /** The quantity now in the database; the next "set" is checked against it. */
+  quantity?: number;
+  /** What was submitted, so a refused change keeps the admin's input. */
+  values?: { mode: string; amount: string; note: string };
+};
+
+const FAILED = "Something went wrong. Nothing was saved; try again.";
+
+/**
+ * Where to send an admin whose session ran out, so they come back to the page
+ * they were on. Only admin stock pages are allowed: the value is untrusted.
+ */
+function returnPath(value: FormDataEntryValue | null): string {
+  return typeof value === "string" && /^\/admin\/(stock|products\/[1-9]\d{0,8})$/.test(value)
+    ? value
+    : "/admin/stock";
+}
+
+export async function changeStockAction(
+  _previous: StockFormState,
+  formData: FormData,
+): Promise<StockFormState> {
+  const admin = await requireAdmin(returnPath(formData.get("from")));
+
+  const field = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value.slice(0, 300) : "";
+  };
+  const values = { mode: field("mode"), amount: field("amount"), note: field("note") };
+
+  const id = parseId(formData.get("id"));
+  if (id === null) return { at: Date.now(), message: "Reload the page and try again." };
+
+  const parsed = parseStockChange(formData);
+  if (!parsed.ok) {
+    return { at: Date.now(), errors: parsed.errors, message: "Check the highlighted field.", values };
+  }
+
+  let result;
+  try {
+    result = await changeStock(id, parsed.value.change, {
+      userId: admin.id,
+      note: parsed.value.note,
+    });
+  } catch (error) {
+    console.error("[admin] stock change failed", error);
+    return { at: Date.now(), message: FAILED, values };
+  }
+
+  if (!result.ok) {
+    switch (result.reason) {
+      case "stale":
+        refresh();
+        return {
+          at: Date.now(),
+          quantity: result.current,
+          message: `Stock changed to ${result.current} since you loaded the page, probably from a checkout. Nothing was saved; check the number and save again, or use Adjust.`,
+          values: { ...values, amount: String(result.current) },
+        };
+      case "out-of-range":
+        return {
+          at: Date.now(),
+          quantity: result.current,
+          errors: { amount: "That would take stock below 0 or above 100,000." },
+          message: `Nothing was saved. Stock is ${result.current}.`,
+          values,
+        };
+      default:
+        return { at: Date.now(), message: "This product no longer exists." };
+    }
+  }
+
+  // Storefront reads of this product are cached; drop them.
+  updateTag("products");
+  updateTag(`product:${result.slug}`);
+  // Redraw the page's on-hand, reserved and history figures.
+  refresh();
+  return {
+    at: Date.now(),
+    ok: true,
+    quantity: result.quantity,
+    message: `Stock is now ${result.quantity}.`,
+  };
+}

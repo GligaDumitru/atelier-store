@@ -8,19 +8,31 @@
 // database (leaf category, unique slug, concurrent edits) are enforced here.
 
 import "server-only";
-import { and, asc, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
-import { categories, productImages, products } from "@/db/schema";
+import {
+  categories,
+  orderItems,
+  orders,
+  productImages,
+  products,
+  type StockMovementReason,
+  stockMovements,
+} from "@/db/schema";
 import { type Tx, withTransaction } from "@/db/tx";
 import {
   type NewProductInput,
   type ProductImageInput,
   type ProductInput,
+  PRODUCT_LIMITS,
+  type StockChange,
+  type StockFilter,
   toContainsPattern,
 } from "@/lib/admin-core";
 import { takePage } from "@/lib/orders-core";
+import { LOW_STOCK_AT } from "@/lib/stock";
 
 export const ADMIN_PRODUCTS_PAGE_SIZE = 20;
 
@@ -234,34 +246,201 @@ export async function updateProduct(
   });
 }
 
+// ---------------------------------------------------------------------------
+// Stock
+//
+// `products.stock_quantity` is on-hand stock, already net of what open
+// checkouts have reserved. Every change goes through a transaction that also
+// appends a `stock_movements` row, so the number can always be explained.
+// ---------------------------------------------------------------------------
+
 export type StockResult =
   | { ok: true; slug: string; quantity: number }
   | { ok: false; reason: "stale"; current: number }
+  | { ok: false; reason: "out-of-range"; current: number }
   | { ok: false; reason: "not-found" };
 
-/**
- * Sets stock only if it still equals `expected`, the quantity the admin was
- * looking at. Checkout reserves stock concurrently (`stock - n`), so a blind
- * "set to 40" could undo a reservation; this refuses and reports the current
- * quantity instead.
- */
-export async function setStock(
-  id: number,
-  quantity: number,
-  expected: number,
-): Promise<StockResult> {
-  const [updated] = await db
-    .update(products)
-    .set({ stockQuantity: quantity })
-    .where(and(eq(products.id, id), eq(products.stockQuantity, expected)))
-    .returning({ slug: products.slug, quantity: products.stockQuantity });
-  if (updated) return { ok: true, ...updated };
+/** Who made an admin stock change and why, for the movement log. */
+export type StockActor = { userId: string; note: string | null };
 
-  const [current] = await db
-    .select({ quantity: products.stockQuantity })
+/**
+ * Applies an admin stock change and logs it, atomically.
+ *
+ * - `set`: only if stock still equals `expected`, the number the admin was
+ *   looking at. Checkout reserves stock concurrently, so a blind "set to 40"
+ *   could undo a reservation; this refuses and reports the current number.
+ * - `adjust`: adds or removes units relative to whatever stock is now ("+10
+ *   delivered"), so it never conflicts with a checkout, but is refused if the
+ *   result would leave 0..PRODUCT_LIMITS.stock.
+ *
+ * The row is locked first, so the logged `quantity_after` is exact even with
+ * checkouts running.
+ */
+export async function changeStock(
+  id: number,
+  change: StockChange,
+  actor: StockActor,
+): Promise<StockResult> {
+  return withTransaction(async (tx) => {
+    const [row] = await tx
+      .select({ slug: products.slug, quantity: products.stockQuantity })
+      .from(products)
+      .where(eq(products.id, id))
+      .for("update");
+    if (!row) return { ok: false, reason: "not-found" } as const;
+
+    let next: number;
+    if (change.mode === "set") {
+      if (row.quantity !== change.expected) {
+        return { ok: false, reason: "stale", current: row.quantity } as const;
+      }
+      next = change.quantity;
+    } else {
+      next = row.quantity + change.delta;
+      if (next < 0 || next > PRODUCT_LIMITS.stock) {
+        return { ok: false, reason: "out-of-range", current: row.quantity } as const;
+      }
+    }
+    // Setting the number it already is changes nothing and logs nothing.
+    if (next === row.quantity) return { ok: true, slug: row.slug, quantity: next } as const;
+
+    await tx.update(products).set({ stockQuantity: next }).where(eq(products.id, id));
+    await tx.insert(stockMovements).values({
+      productId: id,
+      delta: next - row.quantity,
+      quantityAfter: next,
+      reason: change.mode === "set" ? "admin_set" : "admin_adjust",
+      actorUserId: actor.userId,
+      note: actor.note,
+    });
+    return { ok: true, slug: row.slug, quantity: next } as const;
+  });
+}
+
+export type StockRow = {
+  id: number;
+  slug: string;
+  name: string;
+  /** On hand: sellable now, already net of open reservations. */
+  onHand: number;
+  /** Units held by open checkouts (pending or processing, not yet returned). */
+  reserved: number;
+  /** Part of `reserved` held by checkouts already past their expiry. */
+  reservedOverdue: number;
+};
+
+export const STOCK_PAGE_SIZE = 25;
+
+const stockFilters: Record<StockFilter, SQL | undefined> = {
+  all: undefined,
+  "sold-out": eq(products.stockQuantity, 0),
+  low: and(gt(products.stockQuantity, 0), lte(products.stockQuantity, LOW_STOCK_AT)),
+  "in-stock": gt(products.stockQuantity, LOW_STOCK_AT),
+};
+
+/**
+ * Products with their stock, lowest first so what needs attention is on top,
+ * plus what open checkouts are holding. Never cached.
+ */
+export async function listStock({
+  q = "",
+  filter = "all",
+  page = 1,
+  pageSize = STOCK_PAGE_SIZE,
+}: {
+  q?: string;
+  filter?: StockFilter;
+  page?: number;
+  pageSize?: number;
+}) {
+  const held = db
+    .select({
+      productId: orderItems.productId,
+      reserved: sql<number>`sum(${orderItems.quantity})::int`.as("reserved"),
+      overdue:
+        sql<number>`coalesce(sum(${orderItems.quantity}) filter (where ${orders.expiresAt} < now()), 0)::int`.as(
+          "overdue",
+        ),
+    })
+    .from(orderItems)
+    .innerJoin(orders, eq(orderItems.orderId, orders.id))
+    .where(
+      and(
+        sql`${orders.status} in ('pending', 'processing')`,
+        sql`${orders.stockReleasedAt} is null`,
+        isNotNull(orderItems.productId),
+      ),
+    )
+    .groupBy(orderItems.productId)
+    .as("held");
+
+  const pattern = q ? toContainsPattern(q) : null;
+  const rows = await db
+    .select({
+      id: products.id,
+      slug: products.slug,
+      name: products.name,
+      onHand: products.stockQuantity,
+      reserved: sql<number>`coalesce(${held.reserved}, 0)`,
+      reservedOverdue: sql<number>`coalesce(${held.overdue}, 0)`,
+    })
     .from(products)
-    .where(eq(products.id, id));
-  return current
-    ? { ok: false, reason: "stale", current: current.quantity }
-    : { ok: false, reason: "not-found" };
+    .leftJoin(held, eq(held.productId, products.id))
+    .where(
+      and(
+        stockFilters[filter],
+        pattern ? or(ilike(products.name, pattern), ilike(products.slug, pattern)) : undefined,
+      ),
+    )
+    .orderBy(asc(products.stockQuantity), asc(products.name), asc(products.id))
+    .limit(pageSize + 1)
+    .offset((page - 1) * pageSize);
+
+  const { items, hasMore } = takePage(rows, pageSize);
+  return { rows: items satisfies StockRow[], page, hasMore };
+}
+
+export type StockMovementRow = {
+  id: number;
+  createdAt: Date;
+  delta: number;
+  quantityAfter: number;
+  reason: StockMovementReason;
+  orderId: string | null;
+  note: string | null;
+  actorEmail: string | null;
+};
+
+/** A product's most recent stock changes, newest first. */
+export async function listStockMovements(
+  productId: number,
+  limit = 15,
+): Promise<StockMovementRow[]> {
+  const rows = await db.query.stockMovements.findMany({
+    where: eq(stockMovements.productId, productId),
+    orderBy: [desc(stockMovements.createdAt), desc(stockMovements.id)],
+    limit,
+    columns: {
+      id: true,
+      createdAt: true,
+      delta: true,
+      quantityAfter: true,
+      reason: true,
+      orderId: true,
+      note: true,
+      actorUserId: true,
+    },
+  });
+  const actorIds = [...new Set(rows.map((row) => row.actorUserId).filter((id) => id !== null))];
+  const actors = actorIds.length
+    ? await db.query.user.findMany({
+        where: (user, { inArray }) => inArray(user.id, actorIds),
+        columns: { id: true, email: true },
+      })
+    : [];
+  const emailById = new Map(actors.map((actor) => [actor.id, actor.email]));
+  return rows.map(({ actorUserId, ...row }) => ({
+    ...row,
+    actorEmail: actorUserId ? (emailById.get(actorUserId) ?? null) : null,
+  }));
 }

@@ -10,7 +10,6 @@ const redirect = vi.hoisted(() =>
 const admin = vi.hoisted(() => ({
   createProduct: vi.fn(),
   updateProduct: vi.fn(),
-  setStock: vi.fn(),
 }));
 
 vi.mock("@/lib/session", () => ({ requireAdmin }));
@@ -18,7 +17,7 @@ vi.mock("next/cache", () => ({ updateTag }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/lib/admin", () => admin);
 
-const { createProductAction, updateProductAction, updateStockAction } = await import(
+const { createProductAction, updateProductAction } = await import(
   "@/app/admin/products/actions"
 );
 
@@ -125,32 +124,5 @@ describe("updateProductAction", () => {
     expect(state.message).toMatch(/Someone saved/);
     expect(state.values?.name).toBe("My edit");
     expect(updateTag).not.toHaveBeenCalled();
-  });
-});
-
-describe("updateStockAction", () => {
-  it("sets stock only against the expected quantity", async () => {
-    admin.setStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 40 });
-    const state = await updateStockAction({}, form({ id: "42", quantity: "40", expected: "12" }));
-    expect(admin.setStock).toHaveBeenCalledWith(42, 40, 12);
-    expect(state).toMatchObject({ ok: true, quantity: 40 });
-    expect(updateTag).toHaveBeenCalledWith("product:tote");
-  });
-
-  it("reports the current quantity when checkout changed it meanwhile", async () => {
-    admin.setStock.mockResolvedValue({ ok: false, reason: "stale", current: 9 });
-    const state = await updateStockAction({}, form({ id: "42", quantity: "40", expected: "12" }));
-    expect(state).toMatchObject({ quantity: 9 });
-    expect(state.message).toMatch(/changed to 9/);
-    expect(updateTag).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { id: "42", quantity: "-3", expected: "12" },
-    { id: "42", quantity: "40", expected: "" },
-    { id: "abc", quantity: "40", expected: "12" },
-  ])("rejects %j without writing", async (fields) => {
-    await updateStockAction({}, form(fields));
-    expect(admin.setStock).not.toHaveBeenCalled();
   });
 });

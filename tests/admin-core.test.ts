@@ -5,14 +5,15 @@ import {
   parseId,
   parseProductForm,
   parseProductQuery,
-  parseStockForm,
+  parseStockChange,
+  parseStockFilter,
   parseWhole,
   toContainsPattern,
 } from "@/lib/admin-core";
 
-const form = (fields: Record<string, string>) => {
+const form = (fields: Record<string, string | undefined>) => {
   const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) data.set(name, value);
+  for (const [name, value] of Object.entries(fields)) if (value !== undefined) data.set(name, value);
   return data;
 };
 
@@ -160,23 +161,63 @@ describe("parseProductForm", () => {
   });
 });
 
-describe("parseStockForm", () => {
-  it("reads the new and the expected quantity", () => {
-    expect(parseStockForm(form({ quantity: "40", expected: "12" }))).toEqual({
+describe("parseStockChange", () => {
+  it("reads a count with the quantity the admin was looking at", () => {
+    expect(
+      parseStockChange(form({ mode: "set", amount: "40", expected: "12", note: " Count " })),
+    ).toEqual({
       ok: true,
-      value: { quantity: 40, expected: 12 },
+      value: { change: { mode: "set", quantity: 40, expected: 12 }, note: "Count" },
     });
   });
 
   it.each([
-    { quantity: "-1", expected: "0" },
-    { quantity: "100001", expected: "0" },
-    { quantity: "2.5", expected: "0" },
-    { quantity: "", expected: "0" },
-    { quantity: "5", expected: "" },
-    { quantity: "5", expected: "x" },
+    ["+10", 10],
+    ["10", 10],
+    ["-2", -2],
+    ["\u22123", -3],
+    ["100000", 100000],
+  ])("reads the adjustment %j as %i", (amount, delta) => {
+    expect(parseStockChange(form({ mode: "adjust", amount }))).toEqual({
+      ok: true,
+      value: { change: { mode: "adjust", delta }, note: null },
+    });
+  });
+
+  it.each([
+    { mode: "set", amount: "-1", expected: "0" },
+    { mode: "set", amount: "100001", expected: "0" },
+    { mode: "set", amount: "2.5", expected: "0" },
+    { mode: "set", amount: "", expected: "0" },
+    { mode: "set", amount: "5", expected: "" },
+    { mode: "adjust", amount: "0" },
+    { mode: "adjust", amount: "+0" },
+    { mode: "adjust", amount: "1e3" },
+    { mode: "adjust", amount: "+-3" },
+    { mode: "adjust", amount: "100001" },
+    { mode: "adjust", amount: "" },
+    { mode: "delete", amount: "1" },
+    { amount: "1" },
   ])("rejects %j", (fields) => {
-    expect(parseStockForm(form(fields)).ok).toBe(false);
+    const result = parseStockChange(form(fields));
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.errors.amount).toBeTruthy();
+  });
+
+  it("bounds the note", () => {
+    const result = parseStockChange(form({ mode: "adjust", amount: "+1", note: "x".repeat(201) }));
+    expect(!result.ok && result.errors.note).toBeTruthy();
+  });
+});
+
+describe("parseStockFilter", () => {
+  it("accepts known filters and falls back to all", () => {
+    expect(parseStockFilter("sold-out")).toBe("sold-out");
+    expect(parseStockFilter(["low", "x"])).toBe("low");
+    expect(parseStockFilter("in-stock")).toBe("in-stock");
+    for (const bad of [undefined, "", "LOW", "low ", "'; drop"]) {
+      expect(parseStockFilter(bad)).toBe("all");
+    }
   });
 });
 
