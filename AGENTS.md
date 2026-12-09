@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Next.js (App Router, `src/` dir) + TypeScript + Tailwind v4 + Better Auth + Drizzle ORM + Neon Postgres. The storefront UI, a DB-backed catalogue (products, categories, stock), collection/new-arrivals/search pages, email/password auth (sign up, sign in, sign out, `/account`, admin-only `/admin`), a cookie-backed cart (`/cart`), Stripe Checkout for signed-in shoppers, order history (`/account/orders`, paginated, plus `/account/orders/[id]`), and the admin area (`/admin` layout and nav; product management at `/admin/products`, `/admin/products/new` and `/admin/products/[id]`; inventory at `/admin/stock`; Categories and Orders sections are placeholders so far) exist. Payment is confirmed only by the Stripe webhook (`/api/stripe/webhook`). No reviews or product variants. No social login, password reset, email verification or 2FA yet.
 
-Node 22 or later (`engines` in `package.json`); CI runs Node 24.
+Node 22 or 24 (`engines` in `package.json` is `>=22 <25`); CI and Vercel run Node 24. The cap keeps Vercel from picking a newer major than CI; raise both together.
 
 ## Commands
 
