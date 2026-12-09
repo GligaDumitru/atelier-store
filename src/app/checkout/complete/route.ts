@@ -5,6 +5,12 @@
 // then Stripe's API is asked (server-to-server) what really happened. Even a
 // "complete" answer only moves the order to `processing`; `paid` is set by
 // the Stripe webhook, never by this page.
+//
+// It is a GET because Stripe's success redirect is a GET. Another site can
+// send a signed-in shopper here, but all that can do is record what Stripe
+// itself reports about the shopper's own order and take those items out of
+// their bag, which is what the visit is for. Tested in
+// tests/checkout-routes.test.ts.
 
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
