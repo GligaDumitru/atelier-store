@@ -31,6 +31,16 @@ Node 22 or later (`engines` in `package.json`); CI runs Node 24.
 - `main` is protected by the "Protect main" repository ruleset, which has no bypass, admins included. There are no direct or force pushes and no branch deletion. Changes land through a squash-merged PR that is up to date with `main`, with these checks green: `Lint, typecheck, test, build`, `Analyze (javascript-typescript)`, `Analyze (actions)` and `review`. Every review thread must be resolved, and no CodeQL high or error alerts may be open. Head branches are deleted on merge.
 - `npm run auth:set-role -- <email> <customer|admin>` — the only way to change a role; also ends that user's sessions.
 
+## Branches, commits and PR titles
+
+The owner uses [Conventional Commits](https://www.conventionalcommits.org/) for branch names and PR titles. Follow it for every new branch and PR.
+
+- **Types:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. Pick by what the change does for the store, not by which files it touches (a migration that adds a feature is `feat`).
+- **Branch:** `<type>/<short-kebab-description>`, e.g. `feat/hosting-environments`, `fix/cart-stock-clamp`, `ci/preview-db-cleanup`.
+- **PR title:** `<type>(<optional scope>): <summary>`, lowercase after the colon, imperative, no trailing period, e.g. `feat(hosting): host on Vercel with a guarded migration wrapper`. Add `!` after the type or scope for a breaking change (`feat(checkout)!: …`). Scopes are areas of the app, such as `cart`, `checkout`, `admin`, `auth`, `catalogue`, `hosting`, `db`.
+- **Commits:** PRs are squash merged, so the PR title becomes the commit on `main`. Commits on a branch should use the same format, but only the title is load bearing.
+- Dependabot's own branches (`dependabot/…`) and titles are exempt; `vercel.json`'s `ignoreCommand` matches its `dependabot/*` prefix.
+
 ## Next.js version caveat
 
 `AGENTS.md` warns that this Next.js version (16.x) has breaking changes from older releases. Read the relevant guide in `node_modules/next/dist/docs/` before writing Next.js code. `next.config.ts` enables `cacheComponents` and `partialPrefetching`, and wires Tailwind through a Turbopack `@tailwindcss/turbopack` loader rule rather than a PostCSS config.
