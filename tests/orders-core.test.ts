@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressLines, orderNumber, parseOrderPage, takePage } from "@/lib/orders-core";
+import { orderStatuses } from "@/db/schema";
+import { addressLines, orderNumber, orderProgress, parseOrderPage, takePage } from "@/lib/orders-core";
 
 describe("parseOrderPage", () => {
   it.each([
@@ -60,5 +61,35 @@ describe("addressLines", () => {
         address: { ...address, line2: "Flat 2", city: null, state: null },
       }),
     ).toEqual(["Ada", "1 Main St", "Flat 2", "62701", "US"]);
+  });
+});
+
+describe("orderProgress", () => {
+  const states = (status: Parameters<typeof orderProgress>[0]) =>
+    orderProgress(status).steps.map((step) => step.state);
+
+  it("walks an order through to payment confirmed", () => {
+    expect(states("pending")).toEqual(["done", "current", "upcoming"]);
+    expect(states("processing")).toEqual(["done", "done", "current"]);
+    expect(states("paid")).toEqual(["done", "done", "done"]);
+    expect(orderProgress("paid").outcome).toBeNull();
+  });
+
+  it.each([
+    ["failed", ["done", "done", "upcoming"], "Payment failed"],
+    ["expired", ["done", "upcoming", "upcoming"], "Checkout expired"],
+    ["cancelled", ["done", "upcoming", "upcoming"], "Checkout cancelled"],
+    ["needs_review", ["done", "done", "upcoming"], "Under review"],
+  ] as const)("shows %s as an outcome with no step in progress", (status, expected, outcome) => {
+    expect(states(status)).toEqual(expected);
+    expect(orderProgress(status).outcome).toBe(outcome);
+  });
+
+  it("covers every status with exactly one current step or an outcome", () => {
+    for (const status of orderStatuses) {
+      const { steps, outcome } = orderProgress(status);
+      const current = steps.filter((step) => step.state === "current").length;
+      expect(current + (outcome ? 1 : 0)).toBe(status === "paid" ? 0 : 1);
+    }
   });
 });

@@ -1,7 +1,7 @@
 // Pure helpers for the order history pages, unit-tested in
 // tests/orders-core.test.ts. No database or session access here.
 
-import type { OrderShipping } from "@/db/schema";
+import type { OrderShipping, OrderStatus } from "@/db/schema";
 
 /** Orders per page on /account/orders. */
 export const ORDERS_PAGE_SIZE = 10;
@@ -41,4 +41,42 @@ export function addressLines(shipping: OrderShipping): string[] {
   return [shipping.name, line1, line2, locality, country].filter(
     (line): line is string => Boolean(line),
   );
+}
+
+export type ProgressStep = { label: string; state: "done" | "current" | "upcoming" };
+
+/**
+ * Where an order stands, as steps for the order page. Orders that ended
+ * without payment, or need a manual check, also get an `outcome` shown in
+ * place of the next step. Shipping isn't tracked yet, so the last step is
+ * payment confirmation.
+ */
+export function orderProgress(status: OrderStatus): {
+  steps: ProgressStep[];
+  outcome: string | null;
+} {
+  const labels = ["Order placed", "Payment submitted", "Payment confirmed"];
+  const reached: Record<OrderStatus, number> = {
+    pending: 1,
+    processing: 2,
+    paid: 3,
+    needs_review: 2,
+    failed: 2,
+    expired: 1,
+    cancelled: 1,
+  };
+  const outcome: Partial<Record<OrderStatus, string>> = {
+    needs_review: "Under review",
+    failed: "Payment failed",
+    expired: "Checkout expired",
+    cancelled: "Checkout cancelled",
+  };
+
+  const ended = status in outcome;
+  const steps = labels.map((label, index): ProgressStep => {
+    if (index < reached[status]) return { label, state: "done" };
+    if (index === reached[status] && !ended) return { label, state: "current" };
+    return { label, state: "upcoming" };
+  });
+  return { steps, outcome: outcome[status] ?? null };
 }
