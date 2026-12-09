@@ -128,8 +128,10 @@ export async function applyCheckoutEvent(
     }
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
-      stripePaymentIntentId: facts.paymentIntentId,
-      shipping,
+      // A later event without these (e.g. async_payment_succeeded from an
+      // endpoint version without the address) never erases recorded values.
+      stripePaymentIntentId: facts.paymentIntentId ?? undefined,
+      shipping: shipping ?? undefined,
       updatedAt: now,
     };
     /** The order's own session, as opposed to an earlier, replaced one. */
@@ -161,13 +163,7 @@ export async function applyCheckoutEvent(
           .update(orders)
           .set(
             ownSession
-              ? {
-                  status: "needs_review",
-                  ...stripeFields,
-                  // Never erase what is recorded with a session's missing values.
-                  stripePaymentIntentId: facts.paymentIntentId ?? undefined,
-                  shipping: shipping ?? undefined,
-                }
+              ? { status: "needs_review", ...stripeFields }
               : // A replaced session's payment, address and status are not
                 // this order's: flag it and leave the order's record alone.
                 { status: "needs_review", updatedAt: now },

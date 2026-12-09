@@ -396,6 +396,26 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
       });
     });
 
+    it("keeps the address from completion when the later payment event has none", async () => {
+      const user = await makeUser("w9");
+      const order = await checkout.reserveOrder(user, bag(1));
+      const sessionId = `cs_test_${runId}_w9`;
+      await withSession(order, sessionId);
+      // Delayed payment method: completed (unpaid, with address), then succeeded.
+      await webhook.applyCheckoutEvent(
+        event("checkout.session.completed", order, sessionId, "unpaid", undefined, {
+          collected_information: { shipping_details: address("2 Delayed St") },
+          payment_intent: null,
+        }),
+      );
+      expect((await statusOf(order.id)).status).toBe("processing");
+      await webhook.applyCheckoutEvent(event("checkout.session.async_payment_succeeded", order, sessionId));
+      expect(await statusOf(order.id)).toMatchObject({
+        status: "paid",
+        shipping: { address: { line1: "2 Delayed St" } },
+      });
+    });
+
     it("shows stock held by orders under review on the admin overview", async () => {
       const admin = await import("@/lib/admin");
       await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
