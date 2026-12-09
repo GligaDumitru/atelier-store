@@ -106,6 +106,15 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
       await db.delete(schema.orders).where(drizzle.inArray(schema.orders.userId, ids));
       await db.delete(schema.user).where(drizzle.inArray(schema.user.id, ids));
     }
+    const product = await db.query.products.findFirst({
+      columns: { id: true },
+      where: drizzle.eq(schema.products.slug, slug),
+    });
+    if (product) {
+      await db
+        .delete(schema.stockMovements)
+        .where(drizzle.eq(schema.stockMovements.productId, product.id));
+    }
     await db.delete(schema.products).where(drizzle.eq(schema.products.slug, slug));
     await db.delete(schema.stripeEvents).where(drizzle.like(schema.stripeEvents.id, `evt_test_${runId}_%`));
   });
@@ -137,6 +146,23 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
     expect(await checkout.releaseOrder(order.id, "cancelled")).toEqual([slug]);
     expect(await checkout.releaseOrder(order.id, "expired")).toEqual([]);
     expect(await stock()).toBe(1);
+
+    // Both moves are in the stock log, tied to the order; the release once.
+    const moves = await db
+      .select({
+        delta: schema.stockMovements.delta,
+        quantityAfter: schema.stockMovements.quantityAfter,
+        reason: schema.stockMovements.reason,
+        orderId: schema.stockMovements.orderId,
+      })
+      .from(schema.stockMovements)
+      .innerJoin(schema.products, drizzle.eq(schema.stockMovements.productId, schema.products.id))
+      .where(drizzle.eq(schema.products.slug, slug))
+      .orderBy(schema.stockMovements.id);
+    expect(moves).toEqual([
+      { delta: -1, quantityAfter: 0, reason: "reserve", orderId: order.id },
+      { delta: 1, quantityAfter: 1, reason: "release", orderId: order.id },
+    ]);
     const released = await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, order.id) });
     expect(released).toMatchObject({ status: "cancelled" });
     expect(released!.stockReleasedAt).not.toBeNull();

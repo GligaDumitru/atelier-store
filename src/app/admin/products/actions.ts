@@ -4,20 +4,19 @@
 // anyone can call one with any form data, whatever the UI shows. So each
 // action checks the admin role first, before reading its input, then runs
 // every field through `src/lib/admin-core.ts` before anything is written.
+// Stock changes live in src/app/admin/stock/actions.ts.
 
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   type FieldErrors,
   type ProductField,
-  type StockField,
   formValues,
   parseId,
   parseProductForm,
-  parseStockForm,
   productFields,
 } from "@/lib/admin-core";
-import { createProduct, setStock, updateProduct } from "@/lib/admin";
+import { createProduct, updateProduct } from "@/lib/admin";
 import { requireAdmin } from "@/lib/session";
 
 export type ProductFormState = {
@@ -29,15 +28,6 @@ export type ProductFormState = {
   values?: Record<ProductField, string>;
   /** The saved version, for the next edit's concurrency check. */
   version?: string;
-};
-
-export type StockFormState = {
-  at?: number;
-  ok?: boolean;
-  message?: string;
-  errors?: FieldErrors<StockField>;
-  /** The quantity now in the database; the next save is checked against it. */
-  quantity?: number;
 };
 
 const FAILED = "Something went wrong. Nothing was saved; try again.";
@@ -130,43 +120,4 @@ export async function updateProductAction(
 
   invalidateProduct(result.slug);
   return { at: Date.now(), ok: true, message: "Saved.", values, version: result.version };
-}
-
-export async function updateStockAction(
-  _previous: StockFormState,
-  formData: FormData,
-): Promise<StockFormState> {
-  await requireAdmin("/admin/products");
-
-  const id = parseId(formData.get("id"));
-  if (id === null) return { at: Date.now(), message: "Reload the page and try again." };
-
-  const parsed = parseStockForm(formData);
-  if (!parsed.ok) return { at: Date.now(), errors: parsed.errors, message: INVALID };
-
-  let result;
-  try {
-    result = await setStock(id, parsed.value.quantity, parsed.value.expected);
-  } catch (error) {
-    console.error("[admin] stock update failed", error);
-    return { at: Date.now(), message: FAILED };
-  }
-  if (!result.ok) {
-    if (result.reason === "not-found") {
-      return { at: Date.now(), message: "This product no longer exists." };
-    }
-    return {
-      at: Date.now(),
-      quantity: result.current,
-      message: `Stock changed to ${result.current} since you loaded the page, probably from a checkout. Nothing was saved; check the number and save again.`,
-    };
-  }
-
-  invalidateProduct(result.slug);
-  return {
-    at: Date.now(),
-    ok: true,
-    quantity: result.quantity,
-    message: `Stock set to ${result.quantity}.`,
-  };
 }

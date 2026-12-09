@@ -306,7 +306,9 @@ async function seed() {
       .values(values)
       .onConflictDoUpdate({
         target: products.slug,
-        set: { ...values, updatedAt: new Date() },
+        // Stock is live data once a product exists: re-seeding must not reset
+        // it behind the stock_movements log. It is only set on first insert.
+        set: { ...values, stockQuantity: undefined, updatedAt: new Date() },
       })
       .returning({ id: products.id });
 

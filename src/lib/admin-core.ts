@@ -18,6 +18,7 @@ export const PRODUCT_LIMITS = {
   /** Stripe's largest amount for a USD charge: $999,999.99. */
   priceCents: 99_999_999,
   stock: 100_000,
+  stockNote: 200,
   query: 80,
 } as const;
 
@@ -207,21 +208,65 @@ export function parseProductForm(
   };
 }
 
-export type StockField = "quantity";
-export type StockInput = { quantity: number; expected: number };
+export type StockField = "amount" | "note";
+
+/** An admin stock change: an absolute count, or units added or removed. */
+export type StockChange =
+  | { mode: "set"; quantity: number; expected: number }
+  | { mode: "adjust"; delta: number };
+export type StockChangeInput = { change: StockChange; note: string | null };
 
 /**
- * The stock form: the new quantity and the quantity the admin was looking
- * at (`expected`), so a write can refuse if checkout changed it meanwhile.
+ * The stock form. `mode` is "set" (a count: `amount` is the new quantity,
+ * `expected` the quantity the admin was looking at, so the write can refuse
+ * if checkout changed it meanwhile) or "adjust" (`amount` is a signed change
+ * such as "+10" or "-2", applied to whatever stock is now). `note` is the
+ * optional reason kept in the stock log.
  */
-export function parseStockForm(formData: FormData): Parsed<StockInput, StockField> {
-  const quantity = parseWhole(text(formData, "quantity"), 0, PRODUCT_LIMITS.stock);
-  const expected = parseWhole(text(formData, "expected"), 0, Number.MAX_SAFE_INTEGER);
-  if (quantity === null)
-    return { ok: false, errors: { quantity: `Enter a whole number from 0 to ${PRODUCT_LIMITS.stock}.` } };
-  if (expected === null)
-    return { ok: false, errors: { quantity: "Reload the page and try again." } };
-  return { ok: true, value: { quantity, expected } };
+export function parseStockChange(formData: FormData): Parsed<StockChangeInput, StockField> {
+  const max = PRODUCT_LIMITS.stock;
+  const mode = text(formData, "mode");
+  const amount = text(formData, "amount").trim();
+  const note = text(formData, "note").trim();
+  if (note.length > PRODUCT_LIMITS.stockNote) {
+    return { ok: false, errors: { note: `Keep the note to ${PRODUCT_LIMITS.stockNote} characters.` } };
+  }
+
+  if (mode === "set") {
+    const quantity = parseWhole(amount, 0, max);
+    if (quantity === null) {
+      return { ok: false, errors: { amount: `Enter a whole number from 0 to ${max.toLocaleString("en-US")}.` } };
+    }
+    const expected = parseWhole(text(formData, "expected"), 0, Number.MAX_SAFE_INTEGER);
+    if (expected === null) return { ok: false, errors: { amount: "Reload the page and try again." } };
+    return { ok: true, value: { change: { mode, quantity, expected }, note: note || null } };
+  }
+
+  if (mode === "adjust") {
+    const match = /^([+-]?)(\d{1,6})$/.exec(amount.replace(/^\u2212/, "-"));
+    const size = match ? Number(match[2]) : 0;
+    if (!match || size === 0 || size > max) {
+      return {
+        ok: false,
+        errors: { amount: "Enter units to add or remove, like +10 or -2 (not 0)." },
+      };
+    }
+    return {
+      ok: true,
+      value: { change: { mode, delta: match[1] === "-" ? -size : size }, note: note || null },
+    };
+  }
+
+  return { ok: false, errors: { amount: "Choose whether to set or adjust stock." } };
+}
+
+export const stockFilterValues = ["all", "sold-out", "low", "in-stock"] as const;
+export type StockFilter = (typeof stockFilterValues)[number];
+
+/** `?stock=` on the stock list; anything unknown means "all". */
+export function parseStockFilter(value: string | string[] | undefined): StockFilter {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return stockFilterValues.find((filter) => filter === raw) ?? "all";
 }
 
 /** `?q=` on the product list: trimmed, bounded, "" when absent. */

@@ -16,6 +16,7 @@ import {
   orderItems,
   orders,
   products,
+  stockMovements,
   type StripePaymentStatus,
   stripePaymentStatuses,
 } from "@/db/schema";
@@ -101,19 +102,20 @@ export async function reserveOrder(
       if (!result.ok) throw new CheckoutRefusal(result.messages, "bag");
       const { draft } = result;
 
+      // `updated_at` is left alone: it versions admin edits to the product's
+      // details, and a checkout must not make an open edit look stale.
+      const taken: { productId: number; quantity: number; quantityAfter: number }[] = [];
       for (const [productId, quantity] of draft.reservations) {
-        const taken = await tx
+        const [row] = await tx
           .update(products)
-          .set({
-            stockQuantity: sql`${products.stockQuantity} - ${quantity}`,
-            updatedAt: new Date(),
-          })
+          .set({ stockQuantity: sql`${products.stockQuantity} - ${quantity}` })
           .where(and(eq(products.id, productId), gte(products.stockQuantity, quantity)))
-          .returning({ id: products.id });
+          .returning({ quantityAfter: products.stockQuantity });
         // Unreachable while the rows are locked; kept as a hard stop.
-        if (taken.length === 0) {
+        if (!row) {
           throw new CheckoutRefusal(["An item in your bag just sold out."], "bag");
         }
+        taken.push({ productId, quantity, ...row });
       }
 
       const id = randomUUID();
@@ -131,6 +133,15 @@ export async function reserveOrder(
       });
       await tx.insert(orderItems).values(
         draft.lines.map((line) => ({ orderId: id, ...line })),
+      );
+      await tx.insert(stockMovements).values(
+        taken.map(({ productId, quantity, quantityAfter }) => ({
+          productId,
+          delta: -quantity,
+          quantityAfter,
+          reason: "reserve" as const,
+          orderId: id,
+        })),
       );
 
       return {
@@ -203,13 +214,20 @@ export async function releaseInTx(
     byProduct.set(item.productId, (byProduct.get(item.productId) ?? 0) + item.quantity);
   }
   for (const [productId, quantity] of [...byProduct].sort(([a], [b]) => a - b)) {
-    await tx
+    const [row] = await tx
       .update(products)
-      .set({
-        stockQuantity: sql`${products.stockQuantity} + ${quantity}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(products.id, productId));
+      .set({ stockQuantity: sql`${products.stockQuantity} + ${quantity}` })
+      .where(eq(products.id, productId))
+      .returning({ quantityAfter: products.stockQuantity });
+    if (row) {
+      await tx.insert(stockMovements).values({
+        productId,
+        delta: quantity,
+        quantityAfter: row.quantityAfter,
+        reason: "release",
+        orderId,
+      });
+    }
   }
   return [...new Set(items.map((item) => item.slug))];
 }

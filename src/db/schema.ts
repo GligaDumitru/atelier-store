@@ -26,31 +26,42 @@ export const categories = pgTable("categories", {
   parentId: integer("parent_id").references((): AnyPgColumn => categories.id),
 });
 
-export const products = pgTable("products", {
-  id: serial("id").primaryKey(),
-  slug: text("slug").notNull().unique(),
-  name: text("name").notNull(),
-  /** Minor units, so 165000 is $1,650. Avoids float money. */
-  priceCents: integer("price_cents").notNull(),
-  categoryId: integer("category_id")
-    .notNull()
-    .references(() => categories.id),
-  description: text("description").notNull(),
-  /** Ordered bullet list shown under "Details". */
-  details: text("details").array().notNull().default([]),
-  /** `null` means the product has no size axis at all. */
-  sizes: text("sizes").array(),
-  /** Short merchandising label, e.g. "New". */
-  tag: text("tag"),
-  /** Single source of truth for stock; the three-state status is derived. */
-  stockQuantity: integer("stock_quantity").notNull().default(0),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const products = pgTable(
+  "products",
+  {
+    id: serial("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    /** Minor units, so 165000 is $1,650. Avoids float money. */
+    priceCents: integer("price_cents").notNull(),
+    categoryId: integer("category_id")
+      .notNull()
+      .references(() => categories.id),
+    description: text("description").notNull(),
+    /** Ordered bullet list shown under "Details". */
+    details: text("details").array().notNull().default([]),
+    /** `null` means the product has no size axis at all. */
+    sizes: text("sizes").array(),
+    /** Short merchandising label, e.g. "New". */
+    tag: text("tag"),
+    /** Single source of truth for stock; the three-state status is derived. */
+    stockQuantity: integer("stock_quantity").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /**
+     * When an admin last saved the product's details; the details form's
+     * version check. Stock changes don't touch it, so a checkout can't make an
+     * open edit look stale.
+     */
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check("products_stock_quantity_check", sql`${table.stockQuantity} >= 0`),
+  ],
+);
 
 export const productImages = pgTable(
   "product_images",
@@ -282,6 +293,66 @@ export const stripeEvents = pgTable("stripe_events", {
     .notNull()
     .defaultNow(),
 });
+
+/** Why stock changed. Keep in sync with `stock_movements_reason_check`. */
+export const stockMovementReasons = [
+  "admin_set",
+  "admin_adjust",
+  "reserve",
+  "release",
+] as const;
+export type StockMovementReason = (typeof stockMovementReasons)[number];
+
+/**
+ * Append-only log of every change to `products.stock_quantity`, written in
+ * the same transaction as the change. `products.stock_quantity` stays the
+ * source of truth; this records how it got there and who or what moved it.
+ * Rows survive the product, order or admin being deleted (`set null`).
+ */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: serial("id").primaryKey(),
+    productId: integer("product_id").references(() => products.id, {
+      onDelete: "set null",
+    }),
+    /** Units added (positive) or removed (negative). Never 0. */
+    delta: integer("delta").notNull(),
+    /** `stock_quantity` right after this change. */
+    quantityAfter: integer("quantity_after").notNull(),
+    reason: text("reason").$type<StockMovementReason>().notNull(),
+    /** The order that reserved or returned the stock. */
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    /** The admin who set or adjusted it. */
+    actorUserId: text("actor_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    /** Admin's reason, e.g. "Supplier delivery #4411". */
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "stock_movements_reason_check",
+      sql`${table.reason} in ('admin_set', 'admin_adjust', 'reserve', 'release')`,
+    ),
+    check("stock_movements_delta_check", sql`${table.delta} <> 0`),
+    check("stock_movements_quantity_after_check", sql`${table.quantityAfter} >= 0`),
+    index("stock_movements_product_created_idx").on(
+      table.productId,
+      desc(table.createdAt),
+    ),
+  ],
+);
+
+export const stockMovementsRelations = relations(stockMovements, ({ one }) => ({
+  product: one(products, {
+    fields: [stockMovements.productId],
+    references: [products.id],
+  }),
+}));
 
 export const ordersRelations = relations(orders, ({ one, many }) => ({
   user: one(user, { fields: [orders.userId], references: [user.id] }),

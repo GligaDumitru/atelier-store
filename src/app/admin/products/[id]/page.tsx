@@ -6,7 +6,8 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { ProductForm } from "@/components/admin/product-form";
 import { StockForm } from "@/components/admin/stock-form";
 import { ShellSkeleton } from "@/components/page-shell";
-import { getAdminProduct, listCategoryOptions } from "@/lib/admin";
+import { getAdminProduct, listCategoryOptions, listStockMovements } from "@/lib/admin";
+import { StockHistory } from "@/components/admin/stock-history";
 import { centsToInput, parseId } from "@/lib/admin-core";
 import { requireAdmin } from "@/lib/session";
 
@@ -18,9 +19,10 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
 
   const id = parseId(rawId);
   if (id === null) notFound();
-  const [product, categories, query] = await Promise.all([
+  const [product, categories, movements, query] = await Promise.all([
     getAdminProduct(id),
     listCategoryOptions(),
+    listStockMovements(id),
     searchParams,
   ]);
   if (!product) notFound();
@@ -59,7 +61,13 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
           <h2 id="stock-title" className="heading-caps">
             Availability
           </h2>
-          <StockForm productId={product.id} quantity={product.stockQuantity} />
+          <StockForm
+            productId={product.id}
+            productName={product.name}
+            quantity={product.stockQuantity}
+            from={`/admin/products/${product.id}`}
+          />
+          <StockHistory movements={movements} />
         </section>
         <section aria-label="Product details" className="rule-strong pt-6">
           <ProductForm
