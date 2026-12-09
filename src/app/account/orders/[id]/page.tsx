@@ -6,6 +6,7 @@ import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { formatPrice } from "@/lib/catalogue";
 import { isOrderId } from "@/lib/checkout-core";
 import { getOrderForUser, orderStatusCopy } from "@/lib/orders";
+import { addressLines, orderNumber } from "@/lib/orders-core";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = {
@@ -39,9 +40,37 @@ async function OrderDetails({ params }: { params: Params }) {
         </h2>
         <p className="text-sm text-muted">{copy.detail}</p>
         <p className="text-xs text-muted">
-          Order {order.id.slice(0, 8).toUpperCase()} · placed {placedOn(order.createdAt)}
+          Order {orderNumber(order.id)} · placed{" "}
+          <time dateTime={order.createdAt.toISOString()}>{placedOn(order.createdAt)}</time>
         </p>
       </section>
+
+      <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-[10rem_1fr]">
+        <dt className="text-muted">Payment</dt>
+        <dd>
+          {order.paidAt ? (
+            <>
+              Paid on <time dateTime={order.paidAt.toISOString()}>{placedOn(order.paidAt)}</time>
+            </>
+          ) : (
+            copy.label
+          )}
+        </dd>
+        {order.shippingAddress && (
+          <>
+            <dt className="text-muted">Shipping to</dt>
+            <dd>
+              <address className="not-italic">
+                {addressLines(order.shippingAddress).map((line, index) => (
+                  <span key={index} className="block">
+                    {line}
+                  </span>
+                ))}
+              </address>
+            </dd>
+          </>
+        )}
+      </dl>
 
       <section aria-labelledby="order-items">
         <h2 id="order-items" className="sr-only">
@@ -77,8 +106,8 @@ async function OrderDetails({ params }: { params: Params }) {
       </section>
 
       <div className="flex flex-wrap gap-3">
-        <Link href="/account" className="btn btn-secondary">
-          Your account
+        <Link href="/account/orders" className="btn btn-secondary">
+          Order history
         </Link>
         <Link href="/new" className="btn btn-primary">
           Continue shopping

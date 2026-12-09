@@ -89,7 +89,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           RUN_DB_TESTS: "1"
-        run: npx vitest run tests/auth.db.test.ts tests/checkout.db.test.ts
+        run: npx vitest run tests/auth.db.test.ts tests/checkout.db.test.ts tests/orders.db.test.ts
 
       # Better Auth refuses to run a production build on its built-in default
       # secret, so generate a throwaway one for this run only. It never leaves
