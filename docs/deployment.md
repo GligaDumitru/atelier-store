@@ -94,7 +94,7 @@ You only do this once. The order matters: production's database, variables and d
 
 ### 5. First deploy
 
-1. Merge the PR. Watch the production build in Vercel. Its log prints the migration host: it must be the prod direct host.
+1. Merge the PR. Watch the production build in Vercel. Its log shows `Migrating the database on [REDACTED]`: Vercel masks the host because it is also the Secret value of `MIGRATE_EXPECT_HOST`. The next line, `Migrations are up to date`, is the proof, because the guard lets the migration run only when the host equals `MIGRATE_EXPECT_HOST`.
 2. Open `https://atelier-store.gligadumitru.com`, sign up, and grant yourself admin:
 
    ```sh
@@ -142,7 +142,7 @@ To undo data damage, Neon can restore the prod branch to a point in time. On the
 Secret values can't be read back, so audit by scope, not by value:
 
 - Vercel → Settings → Environment Variables: every production variable targets Production only, every preview secret targets Preview only, and nothing targets all environments.
-- The production `DATABASE_URL` host belongs to the prod project (check the Neon console, or the host the production build log prints).
+- The production `DATABASE_URL` host belongs to the prod project (check the Neon console; the build log masks the host, but a production build that migrated at all passed the `MIGRATE_EXPECT_HOST` guard).
 - The Neon integration wrote nothing into Production.
 - Nothing secret is committed: `.env.example` holds placeholders only.
 
