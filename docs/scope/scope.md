@@ -19,7 +19,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | F | Admin products | Existing | existing |
 | G | Admin stock | Existing | existing |
 | H | CI, review & branch protection | Existing | existing |
-| 1 | Hosting & environments | Foundation | planned |
+| 1 | Hosting & environments | Foundation | in-progress |
 | 2 | Developer tooling & dependency upkeep | Foundation | planned |
 | 3 | Error pages & monitoring | Foundation | planned |
 | 4 | Missed checkout sweep | Slice 1 | planned |
@@ -59,10 +59,21 @@ Lint, typecheck, unit and DB tests, CodeQL, Claude review, Dependabot, and a pro
 
 ## Foundations
 
-### 1. Hosting & environments · needs a decision
+### 1. Hosting & environments · in-progress
 Nothing is deployed yet, and the repo has no deploy config. Decide where the store runs and set up production plus a preview for each PR, each with its own database branch and secrets.
-**Done when:** merging to `main` deploys production; each PR gets a preview on a non production database; migrations run before new code takes traffic; live Stripe keys and a production webhook endpoint (on a current API version) are in place; no secret is shared between environments.
-- [ ] Design it (spec): `/architect hosting & environments`
+**Done when:** merging to `main` deploys production; each PR gets a preview on a non production database; migrations run before new code takes traffic; production has its own Stripe sandbox key and webhook endpoint (on the pinned API version), with live keys a documented swap; no secret is shared between environments.
+spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/app-url.ts`, `src/db/migrate.ts`, `vercel.json`
+- [x] Design it (spec): `/architect hosting & environments`
+- [ ] Build it: `/develop hosting & environments`
+  - [x] Preview aware site address and the guarded, locked migration wrapper, plus `vercel.json` (AC-1, AC-3, AC-4, AC-5)
+  - [ ] Vercel project, Neon preview integration and a working preview, with webhooks via `stripe listen` (AC-2, AC-3, AC-4, AC-8, AC-10)
+  - [ ] Preview branch cleanup workflow: PR close, branch delete, daily sweep (AC-9)
+  - [ ] Production: Neon prod project, Stripe prod sandbox, domain, first deploy and test purchase (AC-1, AC-6, AC-7)
+  - [ ] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
+- [ ] Verify it: `/check verify hosting & environments`
+- [ ] Test it: `/test hosting & environments`
+- [ ] Review it (fresh model): `/check review hosting & environments`
+- [ ] Document it: `/document hosting & environments`
 
 ### 2. Developer tooling & dependency upkeep · needs a decision · Beta
 Small things that slow you down or will bite later: no formatter or commit hooks, `eslint-config-next` (16.5.0) ahead of `next` (16.4.5), 4 moderate dev only advisories through `drizzle-kit`'s old `esbuild`, and a README that is still the create-next-app boilerplate.
@@ -122,6 +133,7 @@ Fine at today's 20 products, but `products` has no index on its category or crea
 
 ## Deferred
 Left out of this pass on purpose, kept here so the plan stays honest.
+- **Go live with real payments**: Vercel Pro, a paid Neon plan for production, live Stripe keys and webhook, one real purchase and refund · from spec 0001 · GA
 - **Password reset & transactional email**: account recovery, order confirmation and shipping emails · needs a decision · GA
 - **Legal pages & cookie consent**: privacy policy, terms, returns, and consent if tracking is added · needs a decision
 - **Product analytics**: conversion events from view to paid · needs a decision
