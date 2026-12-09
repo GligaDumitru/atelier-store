@@ -34,7 +34,9 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
     {},
   );
   const id = useId();
-  const current = state.quantity ?? quantity;
+  // Always the page's number: actions refresh the page, so this is current
+  // even after another row's save or a checkout.
+  const current = quantity;
   const values = state.values ?? { mode: "adjust", amount: "", note: "" };
   const amountError = state.errors?.amount;
   const noteError = state.errors?.note;

@@ -251,11 +251,14 @@ export async function updateProduct(
 //
 // `products.stock_quantity` is on-hand stock, already net of what open
 // checkouts have reserved. Every change goes through a transaction that also
-// appends a `stock_movements` row, so the number can always be explained.
+// appends a `stock_movements` row. Stock that existed before the log (seeded,
+// or present when migration 0003 ran) has no opening row, so the log explains
+// changes, not necessarily the full number.
 // ---------------------------------------------------------------------------
 
 export type StockResult =
-  | { ok: true; slug: string; quantity: number }
+  /** `changed` is false when the change left stock where it was. */
+  | { ok: true; slug: string; quantity: number; changed: boolean }
   | { ok: false; reason: "stale"; current: number }
   | { ok: false; reason: "out-of-range"; current: number }
   | { ok: false; reason: "not-found" };
@@ -270,8 +273,9 @@ export type StockActor = { userId: string; note: string | null };
  *   looking at. Checkout reserves stock concurrently, so a blind "set to 40"
  *   could undo a reservation; this refuses and reports the current number.
  * - `adjust`: adds or removes units relative to whatever stock is now ("+10
- *   delivered"), so it never conflicts with a checkout, but is refused if the
- *   result would leave 0..PRODUCT_LIMITS.stock.
+ *   delivered"), so it never conflicts with a checkout. It is refused below
+ *   0, and above PRODUCT_LIMITS.stock only when adding: a release can leave
+ *   stock over the cap, and removing units must still work then.
  *
  * The row is locked first, so the logged `quantity_after` is exact even with
  * checkouts running.
@@ -291,18 +295,24 @@ export async function changeStock(
 
     let next: number;
     if (change.mode === "set") {
+      // The parser bounds this too; checked again because this is exported.
+      if (!Number.isInteger(change.quantity) || change.quantity < 0 || change.quantity > PRODUCT_LIMITS.stock) {
+        return { ok: false, reason: "out-of-range", current: row.quantity } as const;
+      }
       if (row.quantity !== change.expected) {
         return { ok: false, reason: "stale", current: row.quantity } as const;
       }
       next = change.quantity;
     } else {
       next = row.quantity + change.delta;
-      if (next < 0 || next > PRODUCT_LIMITS.stock) {
+      if (next < 0 || (change.delta > 0 && next > PRODUCT_LIMITS.stock)) {
         return { ok: false, reason: "out-of-range", current: row.quantity } as const;
       }
     }
     // Setting the number it already is changes nothing and logs nothing.
-    if (next === row.quantity) return { ok: true, slug: row.slug, quantity: next } as const;
+    if (next === row.quantity) {
+      return { ok: true, slug: row.slug, quantity: next, changed: false } as const;
+    }
 
     await tx.update(products).set({ stockQuantity: next }).where(eq(products.id, id));
     await tx.insert(stockMovements).values({
@@ -313,7 +323,7 @@ export async function changeStock(
       actorUserId: actor.userId,
       note: actor.note,
     });
-    return { ok: true, slug: row.slug, quantity: next } as const;
+    return { ok: true, slug: row.slug, quantity: next, changed: true } as const;
   });
 }
 
@@ -325,7 +335,11 @@ export type StockRow = {
   onHand: number;
   /** Units held by open checkouts (pending or processing, not yet returned). */
   reserved: number;
-  /** Part of `reserved` held by checkouts already past their expiry. */
+  /**
+   * Part of `reserved` held by unpaid (`pending`) checkouts already past their
+   * expiry. `processing` orders are excluded: Stripe completed those sessions
+   * and they wait on a payment, not an expiry.
+   */
   reservedOverdue: number;
 };
 
@@ -358,7 +372,7 @@ export async function listStock({
       productId: orderItems.productId,
       reserved: sql<number>`sum(${orderItems.quantity})::int`.as("reserved"),
       overdue:
-        sql<number>`coalesce(sum(${orderItems.quantity}) filter (where ${orders.expiresAt} < now()), 0)::int`.as(
+        sql<number>`coalesce(sum(${orderItems.quantity}) filter (where ${orders.status} = 'pending' and ${orders.expiresAt} < now()), 0)::int`.as(
           "overdue",
         ),
     })
@@ -411,14 +425,19 @@ export type StockMovementRow = {
   actorEmail: string | null;
 };
 
-/** A product's most recent stock changes, newest first. */
+/**
+ * A product's most recent stock changes, newest first. Ordered by `id`, not
+ * `created_at`: `now()` is the transaction's start time, so a transaction that
+ * waited for the row lock can carry an earlier time than a change it
+ * followed. Ids are assigned under the lock, so they give the true order.
+ */
 export async function listStockMovements(
   productId: number,
   limit = 15,
 ): Promise<StockMovementRow[]> {
   const rows = await db.query.stockMovements.findMany({
     where: eq(stockMovements.productId, productId),
-    orderBy: [desc(stockMovements.createdAt), desc(stockMovements.id)],
+    orderBy: [desc(stockMovements.id)],
     limit,
     columns: {
       id: true,

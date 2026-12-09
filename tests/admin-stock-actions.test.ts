@@ -24,7 +24,7 @@ beforeEach(() => {
 
 describe("changeStockAction", () => {
   it("sets stock against the expected quantity and logs the admin and note", async () => {
-    changeStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 40 });
+    changeStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 40, changed: true });
     const state = await changeStockAction(
       {},
       form({ id: "42", mode: "set", amount: "40", expected: "12", note: "Count" }),
@@ -34,14 +34,14 @@ describe("changeStockAction", () => {
       { mode: "set", quantity: 40, expected: 12 },
       { userId: "admin-1", note: "Count" },
     );
-    expect(state).toMatchObject({ ok: true, quantity: 40 });
+    expect(state).toMatchObject({ ok: true, message: "Stock is now 40." });
     expect(updateTag).toHaveBeenCalledWith("products");
     expect(updateTag).toHaveBeenCalledWith("product:tote");
     expect(refresh).toHaveBeenCalled();
   });
 
   it("adjusts relative to current stock", async () => {
-    changeStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 22 });
+    changeStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 22, changed: true });
     await changeStockAction({}, form({ id: "42", mode: "adjust", amount: "+10" }));
     expect(changeStock).toHaveBeenCalledWith(
       42,
@@ -50,14 +50,26 @@ describe("changeStockAction", () => {
     );
   });
 
-  it("returns the current quantity when a checkout changed it meanwhile", async () => {
+  it("keeps the admin's count when a checkout changed stock meanwhile, and refreshes", async () => {
     changeStock.mockResolvedValue({ ok: false, reason: "stale", current: 9 });
     const state = await changeStockAction(
       {},
       form({ id: "42", mode: "set", amount: "40", expected: "12" }),
     );
-    expect(state).toMatchObject({ quantity: 9, values: { mode: "set", amount: "9" } });
+    expect(state.values).toEqual({ mode: "set", amount: "40", note: "" });
     expect(state.message).toMatch(/changed to 9/);
+    expect(state).not.toHaveProperty("quantity");
+    expect(refresh).toHaveBeenCalled();
+    expect(updateTag).not.toHaveBeenCalled();
+  });
+
+  it("says nothing changed when stock already had that number", async () => {
+    changeStock.mockResolvedValue({ ok: true, slug: "tote", quantity: 7, changed: false });
+    const state = await changeStockAction(
+      {},
+      form({ id: "42", mode: "set", amount: "7", expected: "7" }),
+    );
+    expect(state).toMatchObject({ ok: true, message: "Stock is already 7. Nothing changed." });
     expect(updateTag).not.toHaveBeenCalled();
   });
 
@@ -66,6 +78,7 @@ describe("changeStockAction", () => {
     const state = await changeStockAction({}, form({ id: "42", mode: "adjust", amount: "-5" }));
     expect(state.errors?.amount).toMatch(/below 0/);
     expect(state.values).toMatchObject({ mode: "adjust", amount: "-5" });
+    expect(refresh).toHaveBeenCalled();
     expect(updateTag).not.toHaveBeenCalled();
   });
 

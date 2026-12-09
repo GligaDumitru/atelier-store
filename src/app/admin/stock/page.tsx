@@ -153,10 +153,10 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
 
         {rows.some((row) => row.reservedOverdue > 0) && (
           <p className="max-w-2xl text-xs text-muted">
-            “Past expiry” units belong to checkouts whose Stripe session has expired but that
-            haven&apos;t been closed yet, usually because the expiry webhook hasn&apos;t
-            arrived. They return to on hand when the order is closed; don&apos;t add them
-            back by hand.
+            “Past expiry” units belong to unpaid checkouts whose Stripe session has expired
+            but that haven&apos;t been closed yet, usually because the expiry webhook
+            hasn&apos;t arrived. They return to on hand when the order is closed; don&apos;t
+            add them back by hand.
           </p>
         )}
 
