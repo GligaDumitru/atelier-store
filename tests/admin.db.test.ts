@@ -225,7 +225,19 @@ describe.skipIf(!enabled)("admin product writes against the database", { timeout
     expect(await onHand(id)).toBe(7);
 
     // Setting the number it already is logs nothing.
-    expect(await admin.changeStock(id, { mode: "set", quantity: 7, expected: 7 }, actor)).toMatchObject({ ok: true });
+    expect(await admin.changeStock(id, { mode: "set", quantity: 7, expected: 7 }, actor)).toMatchObject({
+      ok: true,
+      changed: false,
+    });
+
+    // `changeStock` bounds "set" itself, not only through the form parser.
+    for (const quantity of [-1, 100_001, 1.5]) {
+      expect(await admin.changeStock(id, { mode: "set", quantity, expected: 7 }, actor)).toEqual({
+        ok: false,
+        reason: "out-of-range",
+        current: 7,
+      });
+    }
     expect(await movesFor(id)).toEqual([
       { delta: 10, quantityAfter: 10, reason: "admin_set", actorUserId: adminUserId, note: "Count", orderId: null },
     ]);
@@ -254,6 +266,18 @@ describe.skipIf(!enabled)("admin product writes against the database", { timeout
       [10, 15, "admin_adjust"],
       [-15, 0, "admin_adjust"],
     ]);
+  });
+
+  it("still lets an admin remove units when a release left stock above 100000", async () => {
+    const id = await stocked("over-cap", 100_005);
+    const actor = { userId: adminUserId, note: null };
+    expect(await admin.changeStock(id, { mode: "adjust", delta: 1 }, actor)).toMatchObject({
+      reason: "out-of-range",
+    });
+    expect(await admin.changeStock(id, { mode: "adjust", delta: -1 }, actor)).toMatchObject({
+      ok: true,
+      quantity: 100_004,
+    });
   });
 
   it("refuses negative stock in the database itself", async () => {
@@ -303,12 +327,34 @@ describe.skipIf(!enabled)("admin product writes against the database", { timeout
     expect((await admin.getAdminProduct(id))!.version).toBe(versionBefore);
   });
 
-  it("lists stock lowest first with what open checkouts hold, past expiry flagged", async () => {
+  it("lists stock lowest first with what open checkouts hold, unpaid ones past expiry flagged", async () => {
     const soldOut = await stocked("list-zero", 0);
     const low = await stocked("list-low", 3);
     const plenty = await stocked("list-plenty", 50);
 
-    // An open checkout holding 2 of `plenty`, already past its expiry.
+    // Two open checkouts past their expiry: an unpaid one holding 3 of `low`
+    // (overdue), and a completed one awaiting payment holding 2 of `plenty`
+    // (reserved, but not overdue: no expiry is coming for it).
+    const pendingId = crypto.randomUUID();
+    await db.insert(schema.orders).values({
+      id: pendingId,
+      userId: adminUserId,
+      status: "pending",
+      subtotalCents: 3000,
+      totalCents: 3000,
+      email: `${prefix}-admin@example.test`,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await db.insert(schema.orderItems).values({
+      orderId: pendingId,
+      productId: low,
+      slug: `${prefix}-list-low`,
+      name: "x",
+      size: null,
+      unitPriceCents: 1000,
+      quantity: 3,
+      lineTotalCents: 3000,
+    });
     const orderId = crypto.randomUUID();
     await db.insert(schema.orders).values({
       id: orderId,
@@ -332,7 +378,8 @@ describe.skipIf(!enabled)("admin product writes against the database", { timeout
 
     const all = await admin.listStock({ q: `${prefix}-list`, pageSize: 50 });
     expect(all.rows.map((row) => row.id)).toEqual([soldOut, low, plenty]);
-    expect(all.rows[2]).toMatchObject({ onHand: 50, reserved: 2, reservedOverdue: 2 });
+    expect(all.rows[1]).toMatchObject({ onHand: 3, reserved: 3, reservedOverdue: 3 });
+    expect(all.rows[2]).toMatchObject({ onHand: 50, reserved: 2, reservedOverdue: 0 });
     expect(all.rows[0]).toMatchObject({ reserved: 0, reservedOverdue: 0 });
 
     const only = async (filter: "sold-out" | "low" | "in-stock") =>
@@ -348,6 +395,18 @@ describe.skipIf(!enabled)("admin product writes against the database", { timeout
     expect(await admin.listStockMovements(id)).toMatchObject([
       { delta: 6, quantityAfter: 6, reason: "admin_adjust", note: "Delivery", actorEmail: `${prefix}-admin@example.test` },
     ]);
+  });
+
+  it("orders history by when each change took the row lock, not by transaction start", async () => {
+    const id = await stocked("history-order", 0);
+    // A release whose transaction started first but locked the row second
+    // gets the later id and the earlier created_at.
+    const now = Date.now();
+    await db.insert(schema.stockMovements).values([
+      { productId: id, delta: 5, quantityAfter: 5, reason: "admin_adjust", createdAt: new Date(now) },
+      { productId: id, delta: 2, quantityAfter: 7, reason: "release", createdAt: new Date(now - 1000) },
+    ]);
+    expect((await admin.listStockMovements(id)).map((move) => move.quantityAfter)).toEqual([7, 5]);
   });
 
   it("lists and searches products, newest first, with display prices", async () => {

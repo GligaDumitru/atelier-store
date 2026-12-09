@@ -15,9 +15,11 @@ export type StockFormState = {
   ok?: boolean;
   message?: string;
   errors?: FieldErrors<StockField>;
-  /** The quantity now in the database; the next "set" is checked against it. */
-  quantity?: number;
-  /** What was submitted, so a refused change keeps the admin's input. */
+  /**
+   * What was submitted, so a refused change keeps the admin's input. The
+   * current quantity is not here: every result calls `refresh()`, and the
+   * form reads it from the page's props, so it can never go stale.
+   */
   values?: { mode: string; amount: string; note: string };
 };
 
@@ -70,14 +72,13 @@ export async function changeStockAction(
         refresh();
         return {
           at: Date.now(),
-          quantity: result.current,
-          message: `Stock changed to ${result.current} since you loaded the page, probably from a checkout. Nothing was saved; check the number and save again, or use Adjust.`,
-          values: { ...values, amount: String(result.current) },
+          message: `Stock changed to ${result.current} since you loaded the page, probably from a checkout. Nothing was saved. Save again to set it to your number, or use Adjust.`,
+          values,
         };
       case "out-of-range":
+        refresh();
         return {
           at: Date.now(),
-          quantity: result.current,
           errors: { amount: "That would take stock below 0 or above 100,000." },
           message: `Nothing was saved. Stock is ${result.current}.`,
           values,
@@ -87,15 +88,13 @@ export async function changeStockAction(
     }
   }
 
+  // Redraw the page's on-hand, reserved and history figures.
+  refresh();
+  if (!result.changed) {
+    return { at: Date.now(), ok: true, message: `Stock is already ${result.quantity}. Nothing changed.` };
+  }
   // Storefront reads of this product are cached; drop them.
   updateTag("products");
   updateTag(`product:${result.slug}`);
-  // Redraw the page's on-hand, reserved and history figures.
-  refresh();
-  return {
-    at: Date.now(),
-    ok: true,
-    quantity: result.quantity,
-    message: `Stock is now ${result.quantity}.`,
-  };
+  return { at: Date.now(), ok: true, message: `Stock is now ${result.quantity}.` };
 }
