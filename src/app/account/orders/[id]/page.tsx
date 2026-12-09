@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { LiveStatus } from "@/components/live-status";
+import { OrderStatusRefresh } from "@/components/order-status-refresh";
 import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { formatPrice } from "@/lib/catalogue";
-import { isOrderId } from "@/lib/checkout-core";
-import { getOrderForUser, orderStatusCopy } from "@/lib/orders";
-import { addressLines, orderNumber } from "@/lib/orders-core";
-import { requireUser } from "@/lib/session";
+import { requireOwnOrder } from "@/lib/order-access";
+import { type OrderLine, orderStatusCopy } from "@/lib/orders";
+import { addressLines, orderNumber, orderProgress } from "@/lib/orders-core";
 
 export const metadata: Metadata = {
   title: "Your order — Atelier Store",
@@ -16,33 +17,103 @@ export const metadata: Metadata = {
 
 type Params = PageProps<"/account/orders/[id]">["params"];
 
-const placedOn = (date: Date) =>
+const longDate = (date: Date) =>
   new Intl.DateTimeFormat("en-US", { dateStyle: "long" }).format(date);
+
+const units = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
+
+function Progress({ status }: { status: Parameters<typeof orderProgress>[0] }) {
+  const { steps, outcome } = orderProgress(status);
+
+  return (
+    <ol className="grid gap-2 text-xs sm:grid-cols-3" aria-label="Order progress">
+      {steps.map((step) => (
+        <li
+          key={step.label}
+          aria-current={step.state === "current" ? "step" : undefined}
+          className={`border-t-2 pt-2 ${
+            step.state === "upcoming" ? "border-line text-muted" : "border-ink"
+          } ${step.state === "current" ? "font-medium" : ""}`}
+        >
+          <span className="sr-only">
+            {step.state === "done" ? "Completed: " : step.state === "current" ? "In progress: " : "Not reached: "}
+          </span>
+          {step.label}
+        </li>
+      ))}
+      {outcome && (
+        <li className="border-t-2 border-danger pt-2 font-medium text-danger sm:col-span-3">
+          <span className="sr-only">Outcome: </span>
+          {outcome}
+        </li>
+      )}
+    </ol>
+  );
+}
+
+function LineItem({ line }: { line: OrderLine }) {
+  const name = line.productSlug ? (
+    <Link href={`/products/${line.productSlug}`} className="font-medium hover:text-muted">
+      {line.name}
+    </Link>
+  ) : (
+    <span className="font-medium">{line.name}</span>
+  );
+
+  return (
+    <li className="grid grid-cols-[4rem_1fr_auto] gap-4 border-b py-4 text-sm">
+      <div className="aspect-product w-16 bg-surface">
+        {line.image && (
+          <Image
+            src={line.image.src}
+            alt=""
+            width={64}
+            height={64}
+            sizes="64px"
+            className="h-full w-full object-cover"
+          />
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        {name}
+        {line.size && <span className="text-xs text-muted">Size {line.size}</span>}
+        <span className="text-xs text-muted">
+          Qty {line.quantity} × {formatPrice(line.unitPrice)}
+        </span>
+      </div>
+      <span className="font-medium tabular-nums">{formatPrice(line.lineTotal)}</span>
+    </li>
+  );
+}
 
 async function OrderDetails({ params }: { params: Params }) {
   const { id } = await params;
-  // Checked here, not in a layout: layouts don't re-run on navigation.
-  const user = await requireUser(`/account/orders/${id}`);
-  if (!isOrderId(id)) notFound();
+  // Session, id format and ownership are all checked here, per request: a
+  // layout wouldn't re-run on navigation, and the proxy only checks that a
+  // cookie exists. Someone else's order 404s.
+  const order = await requireOwnOrder(id);
 
   // Status comes from our database only — set by Stripe-verified updates,
   // never by how the shopper arrived here.
-  const order = await getOrderForUser(user.id, id);
-  if (!order) notFound();
-
   const copy = orderStatusCopy[order.status];
+  const itemCount = order.lines.reduce((sum, line) => sum + line.quantity, 0);
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="rule-strong flex flex-col gap-2 pt-4" aria-labelledby="order-status">
-        <h2 id="order-status" className="heading-caps">
-          {copy.label}
-        </h2>
-        <p className="text-sm text-muted">{copy.detail}</p>
-        <p className="text-xs text-muted">
-          Order {orderNumber(order.id)} · placed{" "}
-          <time dateTime={order.createdAt.toISOString()}>{placedOn(order.createdAt)}</time>
-        </p>
+      <section className="rule-strong flex flex-col gap-4 pt-4" aria-labelledby="order-status">
+        <div className="flex flex-col gap-1">
+          <p className="text-xs text-muted">
+            Order {orderNumber(order.id)} · placed{" "}
+            <time dateTime={order.createdAt.toISOString()}>{longDate(order.createdAt)}</time>
+          </p>
+          <h2 id="order-status" className="heading-caps">
+            Status
+          </h2>
+          <LiveStatus message={copy.label} at={0} className="text-lg" />
+          <p className="text-sm text-muted">{copy.detail}</p>
+        </div>
+        <Progress status={order.status} />
+        {order.status === "processing" && <OrderStatusRefresh />}
       </section>
 
       <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-[10rem_1fr]">
@@ -50,7 +121,7 @@ async function OrderDetails({ params }: { params: Params }) {
         <dd>
           {order.paidAt ? (
             <>
-              Paid on <time dateTime={order.paidAt.toISOString()}>{placedOn(order.paidAt)}</time>
+              Paid on <time dateTime={order.paidAt.toISOString()}>{longDate(order.paidAt)}</time>
             </>
           ) : (
             copy.label
@@ -72,37 +143,28 @@ async function OrderDetails({ params }: { params: Params }) {
         )}
       </dl>
 
-      <section aria-labelledby="order-items">
-        <h2 id="order-items" className="sr-only">
-          Items
+      <section aria-labelledby="order-items" className="flex flex-col gap-3">
+        <h2 id="order-items" className="heading-caps">
+          Items <span className="font-normal text-muted">({units(itemCount)})</span>
         </h2>
         <ul className="rule-strong">
           {order.lines.map((line) => (
-            <li
-              key={`${line.slug}|${line.size ?? ""}`}
-              className="grid grid-cols-[1fr_auto] gap-4 border-b py-4 text-sm"
-            >
-              <div className="flex flex-col gap-1">
-                <span className="font-medium">{line.name}</span>
-                {line.size && <span className="text-xs text-muted">Size {line.size}</span>}
-                <span className="text-xs text-muted">
-                  {line.quantity} × {formatPrice(line.unitPrice)}
-                </span>
-              </div>
-              <span className="font-medium tabular-nums">{formatPrice(line.lineTotal)}</span>
-            </li>
+            <LineItem key={`${line.slug}|${line.size ?? ""}`} line={line} />
           ))}
         </ul>
-        <dl className="mt-4 grid grid-cols-[1fr_auto] gap-y-2 text-sm">
+        <dl className="grid grid-cols-[1fr_auto] gap-y-2 text-sm">
           <dt className="text-muted">Subtotal</dt>
           <dd className="tabular-nums">{formatPrice(order.subtotal)}</dd>
           <dt className="text-muted">Shipping</dt>
           <dd className="tabular-nums">
             {order.shipping === 0 ? "Free" : formatPrice(order.shipping)}
           </dd>
-          <dt className="font-medium">Total</dt>
-          <dd className="font-medium tabular-nums">{formatPrice(order.total)}</dd>
+          <dt className="rule-strong pt-2 font-medium">Total</dt>
+          <dd className="rule-strong pt-2 font-medium tabular-nums">{formatPrice(order.total)}</dd>
         </dl>
+        <p className="text-xs text-muted">
+          Prices are what you were charged at checkout; later price changes don&apos;t affect this order.
+        </p>
       </section>
 
       <div className="flex flex-wrap gap-3">

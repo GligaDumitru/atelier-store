@@ -38,7 +38,7 @@ async function makeUser(label: string) {
 async function makeOrder(
   userId: string,
   createdAt: Date,
-  lines: { slug: string; quantity: number; unitPriceCents: number }[],
+  lines: { slug: string; quantity: number; unitPriceCents: number; productId?: number }[],
 ) {
   const id = randomUUID();
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceCents, 0);
@@ -57,6 +57,7 @@ async function makeOrder(
     await db.insert(schema.orderItems).values(
       lines.map((line) => ({
         orderId: id,
+        productId: line.productId ?? null,
         slug: line.slug,
         name: line.slug,
         unitPriceCents: line.unitPriceCents,
@@ -127,6 +128,32 @@ describe.skipIf(!enabled)("order history against the database", { timeout: 30_00
     );
   });
 
+  it("links lines to the product as it is now, with its listing image", async () => {
+    const product = await db.query.products.findFirst({
+      columns: { id: true, slug: true },
+      with: { images: { columns: { src: true }, where: drizzle.eq(schema.productImages.position, 0) } },
+      where: drizzle.like(schema.products.slug, "%"),
+    });
+    if (!product || product.images.length === 0) throw new Error("Seed the catalogue first (npm run db:seed)");
+
+    const id = await makeOrder(alice, new Date(Date.now() - 60 * 60 * 1000), [
+      // Snapshot slug differs on purpose: links use the product's current slug.
+      { slug: "old-slug", quantity: 2, unitPriceCents: 500, productId: product.id },
+    ]);
+    const own = await orders.getOrderForUser(alice, id);
+    expect(own!.lines).toMatchObject([
+      {
+        slug: "old-slug",
+        productSlug: product.slug,
+        image: { src: product.images[0].src },
+        quantity: 2,
+        unitPrice: 5,
+        lineTotal: 10,
+      },
+    ]);
+    expect(own).toMatchObject({ subtotal: 10, shipping: 0, total: 10, status: "cancelled" });
+  });
+
   it("returns an empty history for a customer with no orders", async () => {
     const carol = await makeUser("carol");
     expect(await orders.listOrdersForUser(carol, { pageSize: 10 })).toEqual({
@@ -143,5 +170,7 @@ describe.skipIf(!enabled)("order history against the database", { timeout: 30_00
     const own = await orders.getOrderForUser(alice, aliceOrders[0]);
     expect(own).toMatchObject({ id: aliceOrders[0], total: 15, paidAt: null, shippingAddress: null });
     expect(own!.lines.map((line) => line.slug)).toEqual(["a", "b"]);
+    // Snapshot lines without a product row: no link, no image.
+    expect(own!.lines[0]).toMatchObject({ productSlug: null, image: null, quantity: 1, unitPrice: 10, lineTotal: 10 });
   });
 });
