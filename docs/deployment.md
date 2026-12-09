@@ -25,18 +25,18 @@ Facts worth knowing:
 
 ## Environment variables
 
-Names only. In Vercel, store every secret as the **Sensitive** type (it can't be read back after saving). Scope each production value to **Production** only and each preview value to **Preview** only. No value is ever shared between environments.
+Names only. In Vercel, store every variable as the **Secret** type (it can't be read back after saving). The one exception is `NEXT_PUBLIC_APP_URL`, which is **Config**: it is built into the browser bundle, so it is public anyway. Scope each production value to **Production** only and each preview value to **Preview** only. No value is ever shared between environments.
 
 | Variable | Production | Preview | Local dev (`.env.local`) |
 |---|---|---|---|
-| `DATABASE_URL` | prod project, pooled host · Sensitive | written per branch by the Neon integration | dev `main` |
-| `DATABASE_URL_UNPOOLED` | prod project, direct host · Sensitive | written by the Neon integration | optional |
+| `DATABASE_URL` | prod project, pooled host · Secret | written per branch by the Neon integration | dev `main` |
+| `DATABASE_URL_UNPOOLED` | prod project, direct host · Secret | written by the Neon integration | optional |
 | `MIGRATE_EXPECT_HOST` | the prod **direct** host (no `-pooler` in it) | not set | not set |
-| `BETTER_AUTH_SECRET` | its own 32 byte value · Sensitive | its own 32 byte value · Sensitive | your own value |
+| `BETTER_AUTH_SECRET` | its own 32 byte value · Secret | its own 32 byte value · Secret | your own value |
 | `BETTER_AUTH_URL` | `https://atelier-store.gligadumitru.com` | **not set** (derived from `VERCEL_BRANCH_URL`) | `http://localhost:3000` |
 | `NEXT_PUBLIC_APP_URL` | `https://atelier-store.gligadumitru.com` | **not set** (derived at build) | `http://localhost:3000` |
-| `STRIPE_SECRET_KEY` | prod sandbox `rk_test_…` · Sensitive | dev sandbox `rk_test_…`, a key only previews use · Sensitive | your dev key |
-| `STRIPE_WEBHOOK_SECRET` | prod endpoint `whsec_…` · Sensitive | the dev `stripe listen` secret · Sensitive | the same `stripe listen` secret |
+| `STRIPE_SECRET_KEY` | prod sandbox `rk_test_…` · Secret | dev sandbox `rk_test_…`, a key only previews use · Secret | your dev key |
+| `STRIPE_WEBHOOK_SECRET` | prod endpoint `whsec_…` · Secret | the dev `stripe listen` secret · Secret | the same `stripe listen` secret |
 
 Make each `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Vercel's own system variables (`VERCEL_ENV`, `VERCEL_BRANCH_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`) need nothing from you.
 
@@ -79,7 +79,7 @@ You only do this once. The order matters: production's database, variables and d
 
 ### 3. Production variables and domain
 
-1. In Vercel, add every Production variable from the table, each scoped to **Production** only, secrets as Sensitive.
+1. In Vercel, add every Production variable from the table, each scoped to **Production** only, all as Secret except `NEXT_PUBLIC_APP_URL` (Config).
 2. Settings → Domains: add `atelier-store.gligadumitru.com` and assign it to Production. Vercel DNS already serves `gligadumitru.com`, so the record and the HTTPS certificate are set up for you.
 
 ### 4. Production Stripe
@@ -139,7 +139,7 @@ To undo data damage, Neon can restore the prod branch to a point in time. On the
 
 ### Secret audit
 
-Sensitive values can't be read back, so audit by scope, not by value:
+Secret values can't be read back, so audit by scope, not by value:
 
 - Vercel → Settings → Environment Variables: every production variable targets Production only, every preview secret targets Preview only, and nothing targets all environments.
 - The production `DATABASE_URL` host belongs to the prod project (check the Neon console, or the host the production build log prints).
