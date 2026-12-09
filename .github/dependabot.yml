@@ -20,6 +20,19 @@ updates:
       production-patches:
         dependency-type: production
         update-types: [patch]
+      # Security fixes for one package often arrive in several PRs; bundle them.
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      # typescript-eslint has no TypeScript 7 support yet (CI fails with
+      # "typescript-eslint does not support TS 7.0"). Remove once it does.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Types track the oldest supported runtime (engines: node >=22), not the
+      # newest Node release. Bump by hand when the minimum Node version moves.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: deps
 
