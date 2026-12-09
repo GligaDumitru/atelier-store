@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { isValidElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminNav } from "@/components/admin/admin-nav";
 import { adminSections, isActiveSection } from "@/lib/admin-nav";
 
 const requireAdmin = vi.hoisted(() => vi.fn());
@@ -101,6 +102,17 @@ async function renderServer(
   await visit(await component(props));
 }
 
+/** Whether an element tree contains the admin nav component. */
+function hasAdminNav(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(hasAdminNav);
+  if (!isValidElement(node)) return false;
+  const { type, props: elementProps } = node as {
+    type: unknown;
+    props: { children?: unknown };
+  };
+  return type === AdminNav || hasAdminNav(elementProps.children);
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   for (const guard of [requireAdmin, requireUser]) {
@@ -132,13 +144,10 @@ describe("admin pages", () => {
     },
   );
 
-  it.each(named(layouts))("%s renders admin chrome only behind requireAdmin", (_, file) => {
+  it.each(named(layouts))("%s leaves the admin nav to AdminFrame", (_, file) => {
     const source = readFileSync(file, "utf8");
-    expect(source).toContain("requireAdmin(");
-    // The nav must sit inside the guarded component, not the layout body.
-    const guarded = source.slice(source.indexOf("await requireAdmin("));
-    expect(guarded).toContain("<AdminNav");
-    expect(source.slice(0, source.indexOf("await requireAdmin("))).not.toContain("<AdminNav");
+    expect(source).toContain("<AdminFrame>");
+    expect(source).not.toContain("<AdminNav");
   });
 
   it.each(named(routes))("route handler %s checks the admin role", (_, file) => {
@@ -166,6 +175,29 @@ describe("admin server actions", () => {
       expect(requireAdmin, name).toHaveBeenCalled();
       expect(sideEffect, name).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("AdminFrame", () => {
+  const user = (role: string) => ({ id: "u1", name: "U", email: "u@example.test", role });
+  const frame = async () => {
+    const { AdminFrame } = await import("@/components/admin/admin-frame");
+    return AdminFrame({ children: "page" });
+  };
+
+  it("shows the nav to admins", async () => {
+    getCurrentUser.mockResolvedValue(user("admin"));
+    expect(hasAdminNav(await frame())).toBe(true);
+  });
+
+  it("404s signed-in customers without rendering the nav", async () => {
+    getCurrentUser.mockResolvedValue(user("customer"));
+    await expect(frame()).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+  });
+
+  it("hands signed-out visitors the bare page, so its own guard redirects", async () => {
+    getCurrentUser.mockResolvedValue(null);
+    expect(await frame()).toBe("page");
   });
 });
 
