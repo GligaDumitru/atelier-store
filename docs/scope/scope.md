@@ -62,14 +62,14 @@ Lint, typecheck, unit and DB tests, CodeQL, Claude review, Dependabot, and a pro
 ### 1. Hosting & environments · in-progress
 Nothing is deployed yet, and the repo has no deploy config. Decide where the store runs and set up production plus a preview for each PR, each with its own database branch and secrets.
 **Done when:** merging to `main` deploys production; each PR gets a preview on a non production database; migrations run before new code takes traffic; production has its own Stripe sandbox key and webhook endpoint (on the pinned API version), with live keys a documented swap; no secret is shared between environments.
-spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/app-url.ts`, `src/db/migrate.ts`, `vercel.json`, `.github/workflows/preview-db-cleanup.yml`
+spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/app-url.ts`, `src/db/migrate.ts`, `vercel.json`, `.github/workflows/preview-db-cleanup.yml`, `docs/deployment.md`
 - [x] Design it (spec): `/architect hosting & environments`
 - [ ] Build it: `/develop hosting & environments`
   - [x] Preview aware site address and the guarded, locked migration wrapper, plus `vercel.json` (AC-1, AC-3, AC-4, AC-5)
   - [x] Vercel project, Neon preview integration and a working preview, with webhooks via `stripe listen` (AC-2, AC-3, AC-4, AC-8, AC-10)
   - [x] Preview branch cleanup workflow: PR close, branch delete, daily sweep (AC-9)
   - [ ] Production: Neon prod project, Stripe prod sandbox, domain, first deploy and test purchase (AC-1, AC-6, AC-7)
-  - [ ] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
+  - [x] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
 - [ ] Verify it: `/check verify hosting & environments`
 - [ ] Test it: `/test hosting & environments`
 - [ ] Review it (fresh model): `/check review hosting & environments`
