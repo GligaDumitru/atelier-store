@@ -8,11 +8,21 @@
 import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { type OrderShipping, type OrderStatus, orderItems, orders } from "@/db/schema";
+import {
+  type OrderShipping,
+  type OrderStatus,
+  orderItems,
+  orders,
+  productImages,
+} from "@/db/schema";
 import { takePage } from "@/lib/orders-core";
 
 export type OrderLine = {
   slug: string;
+  /** Current product slug, or null once the product is deleted (no link). */
+  productSlug: string | null;
+  /** Listing image of the product as it is now; null if deleted or none. */
+  image: { src: string; alt: string } | null;
   name: string;
   size: string | null;
   quantity: number;
@@ -67,6 +77,19 @@ export async function getOrderForUser(
           unitPriceCents: true,
           lineTotalCents: true,
         },
+        with: {
+          // Null once the product is deleted; the snapshot above survives.
+          product: {
+            columns: { slug: true },
+            with: {
+              images: {
+                columns: { src: true, alt: true },
+                where: eq(productImages.position, 0),
+                limit: 1,
+              },
+            },
+          },
+        },
         orderBy: asc(orderItems.id),
       },
     },
@@ -85,6 +108,8 @@ export async function getOrderForUser(
     shippingAddress: row.shipping,
     lines: row.items.map((item) => ({
       slug: item.slug,
+      productSlug: item.product?.slug ?? null,
+      image: item.product?.images[0] ?? null,
       name: item.name,
       size: item.size,
       quantity: item.quantity,
