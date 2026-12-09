@@ -66,7 +66,7 @@ spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/ap
 - [x] Design it (spec): `/architect hosting & environments`
 - [ ] Build it: `/develop hosting & environments`
   - [x] Preview aware site address and the guarded, locked migration wrapper, plus `vercel.json` (AC-1, AC-3, AC-4, AC-5)
-  - [ ] Vercel project, Neon preview integration and a working preview, with webhooks via `stripe listen` (AC-2, AC-3, AC-4, AC-8, AC-10)
+  - [x] Vercel project, Neon preview integration and a working preview, with webhooks via `stripe listen` (AC-2, AC-3, AC-4, AC-8, AC-10)
   - [ ] Preview branch cleanup workflow: PR close, branch delete, daily sweep (AC-9)
   - [ ] Production: Neon prod project, Stripe prod sandbox, domain, first deploy and test purchase (AC-1, AC-6, AC-7)
   - [ ] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
