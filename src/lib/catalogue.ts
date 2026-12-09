@@ -22,14 +22,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { categories, products } from "@/db/schema";
+import { type Stock, toStock } from "@/lib/stock";
 
-export type StockStatus = "in-stock" | "low-stock" | "out-of-stock";
-
-export type Stock = {
-  status: StockStatus;
-  /** Units left. Only meaningful for "low-stock". */
-  remaining?: number;
-};
+export { type Stock, type StockStatus, toStock } from "@/lib/stock";
 
 export type Department = { label: string; href: string };
 
@@ -73,16 +68,6 @@ export type Product = {
   sizes?: string[];
   tag?: string;
   stock: Stock;
-};
-
-/** At or below this many units a product reads as low stock. */
-const LOW_STOCK_AT = 5;
-
-export const toStock = (quantity: number): Stock => {
-  if (quantity <= 0) return { status: "out-of-stock" };
-  if (quantity <= LOW_STOCK_AT)
-    return { status: "low-stock", remaining: quantity };
-  return { status: "in-stock" };
 };
 
 type CategoryRow = {
