@@ -4,6 +4,13 @@
 // on sale, instead of waiting ~30 minutes for the session to expire. If Stripe
 // says the session actually completed (paid in another tab), it is recorded
 // as such and nothing is restocked. The bag cookie is untouched either way.
+//
+// It is a GET because Stripe's cancel redirect is a GET, so it can't rely on
+// a form post's origin check. What stands in for one: the order id in the
+// URL is a random UUID only the shopper's own cancel link carries, it must
+// belong to the signed-in user, and the order must still be `pending`. The
+// worst another site could do with a leaked link is end that shopper's open
+// checkout, which they can restart. Tested in tests/checkout-routes.test.ts.
 
 import { revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";

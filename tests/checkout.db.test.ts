@@ -1,6 +1,8 @@
 // Stock reservation and release against a real database: the row locks,
 // conditional updates and constraints that unit tests can't exercise.
-// Stripe is never called. Opt-in because it writes rows:
+// Stripe is never called: `getStripe` returns the fake below, so the paths
+// that depend on Stripe's answers run against real rows. Opt-in because it
+// writes rows:
 //
 //   RUN_DB_TESTS=1 npm run test
 //
@@ -9,7 +11,13 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "dotenv";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const stripe = vi.hoisted(() => ({ create: vi.fn(), expire: vi.fn(), retrieve: vi.fn() }));
+vi.mock("@/lib/stripe", () => ({
+  appOrigin: () => "http://127.0.0.1:3000",
+  getStripe: () => ({ checkout: { sessions: stripe } }),
+}));
 
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
@@ -242,7 +250,11 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
   describe("webhook events", () => {
     let n = 0;
     const event = (
-      type: "checkout.session.completed" | "checkout.session.expired" | "checkout.session.async_payment_succeeded",
+      type:
+        | "checkout.session.completed"
+        | "checkout.session.expired"
+        | "checkout.session.async_payment_succeeded"
+        | "checkout.session.async_payment_failed",
       order: { id: string; totalCents: number },
       sessionId: string,
       paymentStatus = "paid",
@@ -433,6 +445,206 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
       expect(after.reserved - before.reserved).toBe(2);
       expect(after.reservedUnderReview - before.reservedUnderReview).toBe(2);
       expect(after.reservedOverdue).toBe(before.reservedOverdue);
+    });
+  });
+  describe("async payment failure", () => {
+    it("returns the stock of a processing order whose delayed payment failed, once", async () => {
+      await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+      const user = await makeUser("af1");
+      const order = await checkout.reserveOrder(user, bag(2));
+      const sessionId = `cs_test_${runId}_af1`;
+      await db
+        .update(schema.orders)
+        .set({ stripeCheckoutSessionId: sessionId, status: "processing" })
+        .where(drizzle.eq(schema.orders.id, order.id));
+
+      const failed = {
+        id: `evt_test_${runId}_af1`,
+        type: "checkout.session.async_payment_failed",
+        data: {
+          object: {
+            id: sessionId,
+            client_reference_id: order.id,
+            metadata: { order_id: order.id },
+            amount_total: order.totalCents,
+            currency: "usd",
+            payment_status: "unpaid",
+            payment_intent: null,
+            collected_information: null,
+          },
+        },
+      } as unknown as Parameters<typeof webhook.applyCheckoutEvent>[0];
+      expect(await webhook.applyCheckoutEvent(failed)).toMatchObject({ outcome: "release", slugs: [slug] });
+      expect(await webhook.applyCheckoutEvent({ ...failed, id: `${failed.id}_again` })).toMatchObject({ outcome: "none" });
+
+      const row = await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, order.id) });
+      expect(row).toMatchObject({ status: "failed" });
+      expect(row!.stockReleasedAt).not.toBeNull();
+      expect(await stock()).toBe(5);
+      const releases = await db
+        .select({ delta: schema.stockMovements.delta, reason: schema.stockMovements.reason })
+        .from(schema.stockMovements)
+        .where(drizzle.eq(schema.stockMovements.orderId, order.id));
+      expect(releases).toEqual(expect.arrayContaining([{ delta: 2, reason: "release" }]));
+      expect(releases.filter((move) => move.reason === "release")).toHaveLength(1);
+    });
+  });
+
+  describe("paths that depend on Stripe's answer", () => {
+    beforeEach(() => {
+      stripe.create.mockReset();
+      stripe.expire.mockReset();
+      stripe.retrieve.mockReset();
+    });
+
+    const orderRow = (id: string) => db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, id) });
+    const asOpen = (order: { id: string; totalCents: number }, sessionId: string | null, createdAt = new Date()) => ({
+      id: order.id,
+      totalCents: order.totalCents,
+      currency: "usd",
+      stripeCheckoutSessionId: sessionId,
+      createdAt,
+    });
+    const session = (order: { id: string; totalCents: number }, overrides: Record<string, unknown> = {}) => ({
+      id: `cs_test_${runId}_${order.id.slice(0, 8)}`,
+      url: "https://checkout.stripe.com/c/pay/test",
+      client_reference_id: order.id,
+      amount_total: order.totalCents,
+      currency: "usd",
+      status: "open",
+      payment_status: "unpaid",
+      payment_intent: null,
+      expires_at: Math.floor(Date.now() / 1000) + 32 * 60,
+      ...overrides,
+    });
+
+    describe("recordCompletedSession", () => {
+      it("moves a matching completed session to processing, never paid", async () => {
+        const order = await checkout.reserveOrder(await makeUser("rc1"), bag(1));
+        await checkout.recordCompletedSession(
+          asOpen(order, null),
+          session(order, { status: "complete", payment_status: "paid", payment_intent: "pi_test_rc1" }) as never,
+        );
+        expect(await orderRow(order.id)).toMatchObject({
+          status: "processing",
+          stripePaymentStatus: "paid",
+          stripePaymentIntentId: "pi_test_rc1",
+          paidAt: null,
+        });
+      });
+
+      it("flags a completed session that charged a different amount", async () => {
+        const order = await checkout.reserveOrder(await makeUser("rc2"), bag(1));
+        await checkout.recordCompletedSession(
+          asOpen(order, null),
+          session(order, { status: "complete", amount_total: order.totalCents + 1 }) as never,
+        );
+        expect((await orderRow(order.id))!.status).toBe("needs_review");
+      });
+
+      it("ignores a session that isn't complete, and orders past pending", async () => {
+        const order = await checkout.reserveOrder(await makeUser("rc3"), bag(1));
+        await checkout.recordCompletedSession(asOpen(order, null), session(order, { status: "open" }) as never);
+        expect((await orderRow(order.id))!.status).toBe("pending");
+
+        await checkout.releaseOrder(order.id, "cancelled");
+        await checkout.recordCompletedSession(asOpen(order, null), session(order, { status: "complete" }) as never);
+        expect((await orderRow(order.id))!.status).toBe("cancelled");
+      });
+    });
+
+    describe("closeCheckout with a Stripe session", () => {
+      it("restocks once Stripe confirms the session expired", async () => {
+        await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+        const order = await checkout.reserveOrder(await makeUser("cc1"), bag(2));
+        const sessionId = `cs_test_${runId}_cc1`;
+        stripe.expire.mockResolvedValue({ id: sessionId, status: "expired" });
+
+        expect(await checkout.closeCheckout(asOpen(order, sessionId))).toEqual({ outcome: "released", slugs: [slug] });
+        expect(stripe.expire).toHaveBeenCalledWith(sessionId);
+        expect((await orderRow(order.id))!.status).toBe("cancelled");
+        expect(await stock()).toBe(5);
+      });
+
+      it("records a session paid in another tab instead of restocking", async () => {
+        await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+        const order = await checkout.reserveOrder(await makeUser("cc2"), bag(2));
+        const sessionId = `cs_test_${runId}_cc2`;
+        // Expiring a completed session fails; Stripe is then asked what happened.
+        stripe.expire.mockRejectedValue(new Error("session is complete"));
+        stripe.retrieve.mockResolvedValue(session(order, { id: sessionId, status: "complete", payment_status: "paid" }));
+
+        expect(await checkout.closeCheckout(asOpen(order, sessionId))).toEqual({ outcome: "completed", slugs: [] });
+        expect(stripe.retrieve).toHaveBeenCalledWith(sessionId);
+        expect((await orderRow(order.id))!.status).toBe("processing");
+        expect(await stock()).toBe(3);
+      });
+
+      it("leaves an order alone while its session is still open", async () => {
+        const order = await checkout.reserveOrder(await makeUser("cc3"), bag(1));
+        const sessionId = `cs_test_${runId}_cc3`;
+        stripe.expire.mockRejectedValue(new Error("temporary"));
+        stripe.retrieve.mockResolvedValue(session(order, { id: sessionId, status: "open" }));
+        expect(await checkout.closeCheckout(asOpen(order, sessionId))).toEqual({ outcome: "open", slugs: [] });
+        expect((await orderRow(order.id))!.status).toBe("pending");
+      });
+    });
+
+    describe("openCheckoutSession", () => {
+      it("saves the session on the order and returns Stripe's URL", async () => {
+        const order = await checkout.reserveOrder(await makeUser("os1"), bag(1));
+        const created = session(order);
+        stripe.create.mockResolvedValue(created);
+
+        expect(await checkout.openCheckoutSession(order)).toBe(created.url);
+        const [params, options] = stripe.create.mock.calls[0];
+        expect(params).toMatchObject({
+          mode: "payment",
+          client_reference_id: order.id,
+          metadata: { order_id: order.id },
+          line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: PRICE } }],
+          success_url: "http://127.0.0.1:3000/checkout/complete?session_id={CHECKOUT_SESSION_ID}",
+          cancel_url: `http://127.0.0.1:3000/checkout/cancel?order=${order.id}`,
+        });
+        expect(params).not.toHaveProperty("payment_method_types");
+        expect(options).toEqual({ idempotencyKey: `checkout-session-${order.id}` });
+        expect((await orderRow(order.id))!.stripeCheckoutSessionId).toBe(created.id);
+      });
+
+      it("returns the stock when Stripe refuses to create the session", async () => {
+        await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+        const order = await checkout.reserveOrder(await makeUser("os2"), bag(2));
+        stripe.create.mockRejectedValue(new Error("stripe down"));
+        await expect(checkout.openCheckoutSession(order)).rejects.toThrow("stripe down");
+        expect((await orderRow(order.id))!.status).toBe("cancelled");
+        expect(await stock()).toBe(5);
+      });
+
+      it("expires a session that doesn't match the order and returns the stock", async () => {
+        await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+        const order = await checkout.reserveOrder(await makeUser("os3"), bag(2));
+        const created = session(order, { amount_total: order.totalCents - 1 });
+        stripe.create.mockResolvedValue(created);
+        stripe.expire.mockResolvedValue({ ...created, status: "expired" });
+        await expect(checkout.openCheckoutSession(order)).rejects.toThrow(/did not match/);
+        expect(stripe.expire).toHaveBeenCalledWith(created.id);
+        expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", stripeCheckoutSessionId: null });
+        expect(await stock()).toBe(5);
+      });
+
+      it("never hands out a session for an order closed meanwhile", async () => {
+        const order = await checkout.reserveOrder(await makeUser("os4"), bag(1));
+        const created = session(order);
+        // Another tab closes the order while Stripe is creating the session.
+        stripe.create.mockImplementation(async () => {
+          await checkout.releaseOrder(order.id, "cancelled");
+          return created;
+        });
+        stripe.expire.mockResolvedValue({ ...created, status: "expired" });
+        await expect(checkout.openCheckoutSession(order)).rejects.toBeInstanceOf(checkout.CheckoutRefusal);
+        expect(stripe.expire).toHaveBeenCalledWith(created.id);
+        expect((await orderRow(order.id))!.stripeCheckoutSessionId).toBeNull();
+      });
     });
   });
 });
