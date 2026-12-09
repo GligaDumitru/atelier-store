@@ -42,7 +42,11 @@ import { appOrigin, getStripe } from "@/lib/stripe";
 export class CheckoutRefusal extends Error {
   constructor(
     readonly messages: string[],
-    /** `bag`: the bag itself can't be bought as is (stock, sizes, prices). */
+    /**
+     * `bag`: the bag can't be bought as it stands (stock, sizes), so it is
+     * updated for review. A price change alone is not a refusal: the order
+     * takes the current price, which Stripe's page shows before payment.
+     */
     readonly reason: "bag" | "other" = "other",
   ) {
     super(messages.join(" "));
@@ -99,7 +103,9 @@ export async function reserveOrder(
       );
 
       const result = draftOrder(cart, locked);
-      if (!result.ok) throw new CheckoutRefusal(result.messages, "bag");
+      if (!result.ok) {
+        throw new CheckoutRefusal(result.messages, result.reason === "bag" ? "bag" : "other");
+      }
       const { draft } = result;
 
       // `updated_at` is left alone: it versions admin edits to the product's
@@ -465,11 +471,13 @@ export async function orderLines(orderId: string): Promise<CartLine[]> {
 /**
  * A recent `processing` / `paid` order of this user whose items are all
  * still in `cart` — most likely paid in a tab that never reached the success
- * page, so the bag was never emptied. Null when there is none.
+ * page, so the bag was never emptied. Null when there is none. `except` is
+ * an order the shopper already confirmed buying again after.
  */
 export async function findRecentPurchaseInCart(
   userId: string,
   cart: Cart,
+  except: string | null = null,
 ): Promise<string | null> {
   const recent = await db.query.orders.findMany({
     columns: { id: true },
@@ -482,7 +490,7 @@ export async function findRecentPurchaseInCart(
     orderBy: desc(orders.createdAt),
     limit: 5,
   });
-  return recent.find((order) => cartContains(cart, order.items))?.id ?? null;
+  return recent.find((order) => order.id !== except && cartContains(cart, order.items))?.id ?? null;
 }
 
 /** This user's order behind a Stripe session id, or undefined. */

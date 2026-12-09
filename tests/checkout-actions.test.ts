@@ -107,6 +107,9 @@ beforeEach(() => {
   mocks.openCheckoutSession.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
 });
 
+const PAID_A = "0b9a2f3e-1c4d-4e5f-8a6b-7c8d9e0f1a2b";
+const PAID_B = "5d6e7f80-91a2-4b3c-8d4e-5f60718293a4";
+
 describe("startCheckout", () => {
   it("sends signed-out shoppers to sign in and back to the bag", async () => {
     mocks.user = null;
@@ -157,9 +160,9 @@ describe("startCheckout", () => {
 
   it("asks before buying again when the open checkout was already paid", async () => {
     setCart(1);
-    mocks.closePendingCheckouts.mockResolvedValue({ completedOrderId: "paid-order" });
+    mocks.closePendingCheckouts.mockResolvedValue({ completedOrderId: PAID_A });
     const { state } = await run();
-    expect(state).toMatchObject({ ok: false, href: "/account/orders/paid-order", confirm: true });
+    expect(state).toMatchObject({ ok: false, href: `/account/orders/${PAID_A}`, confirm: PAID_A });
     expect(mocks.reserveOrder).not.toHaveBeenCalled();
     // The bag is left for the shopper to decide.
     expect(jar.has("cart")).toBe(true);
@@ -167,22 +170,42 @@ describe("startCheckout", () => {
 
   it("asks before buying again when these items were paid moments ago", async () => {
     setCart(1);
-    mocks.findRecentPurchaseInCart.mockResolvedValue("paid-elsewhere");
+    mocks.findRecentPurchaseInCart.mockImplementation(async (_u: string, _c: unknown, except: string | null) =>
+      except === PAID_A ? null : PAID_A,
+    );
     const { state } = await run();
-    expect(state).toMatchObject({ href: "/account/orders/paid-elsewhere", confirm: true });
+    expect(state).toMatchObject({ href: `/account/orders/${PAID_A}`, confirm: PAID_A });
     expect(mocks.reserveOrder).not.toHaveBeenCalled();
 
-    // Confirmed: goes ahead without asking again.
-    expect(await run({ confirm: "repeat" })).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    // Confirmed: goes ahead without asking again about that order.
+    expect(await run({ confirm: PAID_A })).toEqual({ redirect: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    expect(mocks.findRecentPurchaseInCart).toHaveBeenLastCalledWith("u1", expect.anything(), PAID_A);
+  });
+
+  it("still warns about a different paid order after confirming one", async () => {
+    setCart(1);
+    // Confirmed buying again after A, but the open checkout B turns out paid.
+    mocks.closePendingCheckouts.mockResolvedValue({ completedOrderId: PAID_B });
+    const { state } = await run({ confirm: PAID_A });
+    expect(state).toMatchObject({ href: `/account/orders/${PAID_B}`, confirm: PAID_B });
+    expect(mocks.reserveOrder).not.toHaveBeenCalled();
+  });
+
+  it("ignores a confirmation that isn't an order id", async () => {
+    setCart(1);
+    mocks.findRecentPurchaseInCart.mockResolvedValue(PAID_A);
+    await run({ confirm: "repeat" });
+    expect(mocks.findRecentPurchaseInCart).toHaveBeenCalledWith("u1", expect.anything(), null);
+    expect(mocks.reserveOrder).not.toHaveBeenCalled();
   });
 
   it("asks before reconciling, so a paid line that sold out still warns", async () => {
     setCart(1);
     // The paid order took the last unit, so reconciling would drop the line.
     mocks.getCartProducts.mockImplementation(async () => new Map([[tote.slug, { ...tote, stockQuantity: 0 }]]));
-    mocks.findRecentPurchaseInCart.mockResolvedValue("paid-last-unit");
+    mocks.findRecentPurchaseInCart.mockResolvedValue(PAID_B);
     const { state } = await run();
-    expect(state).toMatchObject({ href: "/account/orders/paid-last-unit", confirm: true });
+    expect(state).toMatchObject({ href: `/account/orders/${PAID_B}`, confirm: PAID_B });
     // The bag was not touched before the shopper answered (still the raw cookie).
     expect(JSON.parse(jar.get("cart")!).lines).toEqual([{ s: tote.slug, z: null, q: 1, p: 1 }]);
     expect(mocks.getCartProducts).not.toHaveBeenCalled();

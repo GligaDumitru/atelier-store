@@ -6,8 +6,11 @@ export type CheckoutState = {
   at: number;
   /** Where to look instead, e.g. an order paid in another tab. */
   href?: string;
-  /** The next submit should confirm buying the same items again. */
-  confirm?: boolean;
+  /**
+   * The paid order the shopper was warned about. The next submit sends it
+   * back as confirmation, which covers that order only.
+   */
+  confirm?: string;
 };
 
 export const initialCheckoutState: CheckoutState = { ok: true, message: "", at: 0 };

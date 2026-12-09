@@ -44,8 +44,8 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
         <p>
           <strong className="font-medium text-ink">On hand</strong> is what shoppers can buy
           now. <strong className="font-medium text-ink">Reserved</strong> is held by open
-          checkouts and already taken out of on hand; it comes back if the checkout ends
-          without payment. Lowest stock first.
+          checkouts and orders under review, and already taken out of on hand; a checkout&apos;s
+          units come back if it ends without payment. Lowest stock first.
         </p>
       </AdminHeader>
 
@@ -135,6 +135,9 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
                     {row.reservedOverdue > 0 && (
                       <p className="text-xs text-danger">{row.reservedOverdue} past expiry</p>
                     )}
+                    {row.reservedUnderReview > 0 && (
+                      <p className="text-xs text-danger">{row.reservedUnderReview} under review</p>
+                    )}
                   </td>
                   <td className="py-3">
                     <StockForm
@@ -157,6 +160,15 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
             but that haven&apos;t been closed yet, usually because the expiry webhook
             hasn&apos;t arrived. They return to on hand when the order is closed; don&apos;t
             add them back by hand.
+          </p>
+        )}
+
+        {rows.some((row) => row.reservedUnderReview > 0) && (
+          <p className="max-w-2xl text-xs text-muted">
+            “Under review” units belong to orders flagged because Stripe&apos;s payment didn&apos;t
+            match the order, or arrived after the order had ended. Payment may have been taken,
+            so they stay held until someone checks the order in Stripe and either ships or
+            refunds it. The server log lists them under “order needs review”.
           </p>
         )}
 
