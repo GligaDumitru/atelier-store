@@ -23,6 +23,12 @@ export const CHECKOUT_TTL_MS = 31 * 60 * 1000;
 export const SESSION_TTL_MS = 32 * 60 * 1000;
 /** A paid order this recent whose items are all still in the bag triggers a warning. */
 export const RECENT_PURCHASE_MS = 60 * 60 * 1000;
+/**
+ * The largest order total taken in one payment: Stripe's USD limit for a
+ * Checkout Session ($999,999.99), which also keeps totals well inside the
+ * `integer` order columns.
+ */
+export const MAX_ORDER_CENTS = 99_999_999;
 /** Countries Stripe Checkout may collect a shipping address for. */
 export const SHIPPING_COUNTRIES = ["US", "CA", "GB"] as const;
 /** Tags this integration's sessions in the Stripe Dashboard. */
@@ -52,7 +58,8 @@ export type OrderDraft = {
 
 export type DraftResult =
   | { ok: true; draft: OrderDraft }
-  | { ok: false; messages: string[] };
+  /** `too-large`: every line can be bought, but not all in one payment. */
+  | { ok: false; messages: string[]; reason: "bag" | "too-large" };
 
 /**
  * The order to create for `cart`, priced from `products` (fresh, locked DB
@@ -64,13 +71,13 @@ export function draftOrder(
   products: ReadonlyMap<string, LockedProduct>,
 ): DraftResult {
   if (cart.lines.length === 0) {
-    return { ok: false, messages: ["Your bag is empty."] };
+    return { ok: false, messages: ["Your bag is empty."], reason: "bag" };
   }
 
   const view = reconcile(cart, products);
-  if (view.notices.length > 0) return { ok: false, messages: view.notices };
+  if (view.notices.length > 0) return { ok: false, messages: view.notices, reason: "bag" };
   if (view.lines.length === 0) {
-    return { ok: false, messages: ["Your bag is empty."] };
+    return { ok: false, messages: ["Your bag is empty."], reason: "bag" };
   }
 
   const reservations = new Map<number, number>();
@@ -90,6 +97,15 @@ export function draftOrder(
   });
 
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  if (subtotalCents + SHIPPING_CENTS > MAX_ORDER_CENTS) {
+    return {
+      ok: false,
+      messages: [
+        "This order is over $999,999.99, the most we can take in one payment. Remove some items and check out again.",
+      ],
+      reason: "too-large",
+    };
+  }
   return {
     ok: true,
     draft: {

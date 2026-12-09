@@ -333,7 +333,10 @@ export type StockRow = {
   name: string;
   /** On hand: sellable now, already net of open reservations. */
   onHand: number;
-  /** Units held by open checkouts (pending or processing, not yet returned). */
+  /**
+   * Units held by orders whose stock hasn't been returned: open checkouts
+   * (pending, processing) and orders flagged for review.
+   */
   reserved: number;
   /**
    * Part of `reserved` held by unpaid (`pending`) checkouts already past their
@@ -341,6 +344,11 @@ export type StockRow = {
    * and they wait on a payment, not an expiry.
    */
   reservedOverdue: number;
+  /**
+   * Part of `reserved` held by `needs_review` orders. No webhook will release
+   * these: a person must decide whether to ship or refund.
+   */
+  reservedUnderReview: number;
 };
 
 export const STOCK_PAGE_SIZE = 25;
@@ -375,12 +383,16 @@ export async function listStock({
         sql<number>`coalesce(sum(${orderItems.quantity}) filter (where ${orders.status} = 'pending' and ${orders.expiresAt} < now()), 0)::int`.as(
           "overdue",
         ),
+      underReview:
+        sql<number>`coalesce(sum(${orderItems.quantity}) filter (where ${orders.status} = 'needs_review'), 0)::int`.as(
+          "under_review",
+        ),
     })
     .from(orderItems)
     .innerJoin(orders, eq(orderItems.orderId, orders.id))
     .where(
       and(
-        sql`${orders.status} in ('pending', 'processing')`,
+        sql`${orders.status} in ('pending', 'processing', 'needs_review')`,
         sql`${orders.stockReleasedAt} is null`,
         isNotNull(orderItems.productId),
       ),
@@ -397,6 +409,7 @@ export async function listStock({
       onHand: products.stockQuantity,
       reserved: sql<number>`coalesce(${held.reserved}, 0)`,
       reservedOverdue: sql<number>`coalesce(${held.overdue}, 0)`,
+      reservedUnderReview: sql<number>`coalesce(${held.underReview}, 0)`,
     })
     .from(products)
     .leftJoin(held, eq(held.productId, products.id))

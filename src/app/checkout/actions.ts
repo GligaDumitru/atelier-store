@@ -4,8 +4,8 @@
 //
 // The bag comes from the cart cookie (untrusted, only slugs, sizes and
 // quantities) and every price, total and stock figure from PostgreSQL. The
-// form sends one thing — that the shopper confirmed buying the same items
-// again — which changes no price or quantity. Stock is checked twice: a
+// form sends one thing — the id of a paid order the shopper confirmed buying
+// the same items again after — which changes no price or quantity. Stock is checked twice: a
 // fresh read before anything is written, then again under row locks while it
 // is reserved.
 
@@ -20,6 +20,7 @@ import {
   openCheckoutSession,
   reserveOrder,
 } from "@/lib/checkout";
+import { isOrderId } from "@/lib/checkout-core";
 import type { CheckoutState } from "@/lib/checkout-state";
 import { requireUser } from "@/lib/session";
 
@@ -35,7 +36,7 @@ const refuse = (message: string, extra: Partial<CheckoutState> = {}): CheckoutSt
 const alreadyPaid = (orderId: string): CheckoutState =>
   refuse("You've just paid for these items. Check that order before buying them again.", {
     href: `/account/orders/${orderId}`,
-    confirm: true,
+    confirm: orderId,
   });
 
 /**
@@ -62,7 +63,10 @@ export async function startCheckout(
 ): Promise<CheckoutState> {
   // Server actions are public endpoints: check here, not in the page.
   const user = await requireUser("/cart");
-  const confirmedRepeat = formData.get("confirm") === "repeat";
+  // The paid order the shopper chose to buy again anyway, if any. It only
+  // silences the warning about that same order, never a different one.
+  const confirmValue = formData.get("confirm");
+  const confirmedOrderId = typeof confirmValue === "string" && isOrderId(confirmValue) ? confirmValue : null;
 
   const cart = await readCartCookie();
   if (cart.lines.length === 0) return refuse("Your bag is empty.");
@@ -71,14 +75,12 @@ export async function startCheckout(
   //    reached the success page)? Ask before anything else — before the bag
   //    is reconciled, because the paid order's own stock decrement can make
   //    reconciling drop or clamp exactly those lines.
-  if (!confirmedRepeat) {
-    try {
-      const paidOrderId = await findRecentPurchaseInCart(user.id, cart);
-      if (paidOrderId) return alreadyPaid(paidOrderId);
-    } catch (error) {
-      console.error("[checkout] recent order read failed", error);
-      return refuse(UNAVAILABLE);
-    }
+  try {
+    const paidOrderId = await findRecentPurchaseInCart(user.id, cart, confirmedOrderId);
+    if (paidOrderId) return alreadyPaid(paidOrderId);
+  } catch (error) {
+    console.error("[checkout] recent order read failed", error);
+    return refuse(UNAVAILABLE);
   }
 
   // 1. Fresh (uncached) read: if the bag can't be bought exactly as shown,
@@ -100,7 +102,7 @@ export async function startCheckout(
     const { completedOrderId } = await closePendingCheckouts(user.id, changed);
 
     // 3. The open checkout turned out to be paid already: same question.
-    if (completedOrderId && !confirmedRepeat) {
+    if (completedOrderId && completedOrderId !== confirmedOrderId) {
       invalidate(changed);
       return alreadyPaid(completedOrderId);
     }

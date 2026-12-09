@@ -247,6 +247,7 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
       sessionId: string,
       paymentStatus = "paid",
       id = `evt_test_${runId}_${++n}`,
+      extra: Record<string, unknown> = {},
     ) =>
       ({
         id,
@@ -261,6 +262,7 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
             payment_status: paymentStatus,
             payment_intent: `pi_test_${runId}_${n}`,
             collected_information: null,
+            ...extra,
           },
         },
       }) as unknown as Parameters<typeof webhook.applyCheckoutEvent>[0];
@@ -329,6 +331,88 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
         await webhook.applyCheckoutEvent(event("checkout.session.completed", order, `cs_test_${runId}_w4_old`)),
       ).toMatchObject({ outcome: "review" });
       expect((await statusOf(order.id)).status).toBe("needs_review");
+    });
+
+    const address = (line1: string) => ({
+      name: "Ada Shopper",
+      address: { line1, line2: null, city: "Boston", state: "MA", postal_code: "02110", country: "US" },
+    });
+
+    it("reads the address from older API versions' payloads too", async () => {
+      const user = await makeUser("w5");
+      const order = await checkout.reserveOrder(user, bag(1));
+      const sessionId = `cs_test_${runId}_w5`;
+      await withSession(order, sessionId);
+      await webhook.applyCheckoutEvent(
+        event("checkout.session.completed", order, sessionId, "paid", undefined, {
+          shipping_details: address("1 Legacy St"),
+        }),
+      );
+      expect((await statusOf(order.id)).shipping).toMatchObject({ name: "Ada Shopper", address: { line1: "1 Legacy St" } });
+    });
+
+    it("leaves the order's record alone when a replaced session is flagged", async () => {
+      const user = await makeUser("w6");
+      const order = await checkout.reserveOrder(user, bag(1));
+      const current = `cs_test_${runId}_w6_current`;
+      await withSession(order, current);
+      await db
+        .update(schema.orders)
+        .set({ stripePaymentStatus: "unpaid", shipping: { name: "Kept", address: { line1: "1 Kept St", line2: null, city: null, state: null, postalCode: null, country: "US" } } })
+        .where(drizzle.eq(schema.orders.id, order.id));
+
+      await webhook.applyCheckoutEvent(
+        event("checkout.session.completed", order, `cs_test_${runId}_w6_old`, "paid", undefined, {
+          collected_information: { shipping_details: address("9 Other St") },
+        }),
+      );
+      const flagged = await statusOf(order.id);
+      expect(flagged).toMatchObject({
+        status: "needs_review",
+        stripePaymentStatus: "unpaid",
+        stripePaymentIntentId: null,
+        shipping: { name: "Kept", address: { line1: "1 Kept St" } },
+      });
+    });
+
+    it("never erases a stored address when the order's own session is flagged", async () => {
+      const user = await makeUser("w7");
+      const order = await checkout.reserveOrder(user, bag(1));
+      const sessionId = `cs_test_${runId}_w7`;
+      await withSession(order, sessionId);
+      await db
+        .update(schema.orders)
+        .set({ shipping: { name: "Kept", address: { line1: "1 Kept St", line2: null, city: null, state: null, postalCode: null, country: "US" } } })
+        .where(drizzle.eq(schema.orders.id, order.id));
+
+      // Amount mismatch on the order's own session, with no address on it.
+      await webhook.applyCheckoutEvent(
+        event("checkout.session.completed", { ...order, totalCents: order.totalCents + 1 }, sessionId),
+      );
+      expect(await statusOf(order.id)).toMatchObject({
+        status: "needs_review",
+        shipping: { name: "Kept" },
+        stripePaymentStatus: "paid",
+      });
+    });
+
+    it("shows stock held by orders under review on the admin overview", async () => {
+      const admin = await import("@/lib/admin");
+      await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+      // Earlier tests leave flagged orders on this product too: compare.
+      const [before] = (await admin.listStock({ q: slug })).rows;
+      const user = await makeUser("w8");
+      const order = await checkout.reserveOrder(user, bag(2));
+      const sessionId = `cs_test_${runId}_w8`;
+      await withSession(order, sessionId);
+      await webhook.applyCheckoutEvent(
+        event("checkout.session.completed", { ...order, totalCents: order.totalCents + 1 }, sessionId),
+      );
+      const [after] = (await admin.listStock({ q: slug })).rows;
+      expect(after.onHand).toBe(3);
+      expect(after.reserved - before.reserved).toBe(2);
+      expect(after.reservedUnderReview - before.reservedUnderReview).toBe(2);
+      expect(after.reservedOverdue).toBe(before.reservedOverdue);
     });
   });
 });
