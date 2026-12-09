@@ -523,12 +523,12 @@ describe.skipIf(!enabled)("checkout reservation against the database", { timeout
         const order = await checkout.reserveOrder(await makeUser("rc1"), bag(1));
         await checkout.recordCompletedSession(
           asOpen(order, null),
-          session(order, { status: "complete", payment_status: "paid", payment_intent: "pi_test_rc1" }) as never,
+          session(order, { status: "complete", payment_status: "paid", payment_intent: `pi_test_${runId}_rc1` }) as never,
         );
         expect(await orderRow(order.id)).toMatchObject({
           status: "processing",
           stripePaymentStatus: "paid",
-          stripePaymentIntentId: "pi_test_rc1",
+          stripePaymentIntentId: `pi_test_${runId}_rc1`,
           paidAt: null,
         });
       });
