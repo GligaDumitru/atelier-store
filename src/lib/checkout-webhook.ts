@@ -1,0 +1,158 @@
+// Applies verified Stripe Checkout Session events to orders. The only code
+// that sets an order `paid`.
+//
+// Each event is handled in one transaction that first records the event id
+// in `stripe_events`. A redelivered event finds its id already there and
+// changes nothing; a failed attempt rolls the id back too, so Stripe's retry
+// is processed from scratch. Status writes are additionally guarded by the
+// order's current status, so different events with the same effect (or out
+// of order) can't double-apply or regress an order.
+
+import "server-only";
+import { and, eq, inArray } from "drizzle-orm";
+import type Stripe from "stripe";
+import { type OrderShipping, orders, stripeEvents } from "@/db/schema";
+import { withTransaction } from "@/db/tx";
+import { knownPaymentStatus, paymentIntentId, releaseInTx } from "@/lib/checkout";
+import {
+  type HandledEvent,
+  isOrderId,
+  planTransition,
+  type Transition,
+} from "@/lib/checkout-core";
+
+export type EventResult = {
+  outcome: "duplicate" | "unknown-order" | Transition["kind"];
+  orderId?: string;
+  /** Products restocked, for cache invalidation. */
+  slugs: string[];
+};
+
+const shippingOf = (session: Stripe.Checkout.Session): OrderShipping | null => {
+  const details = session.collected_information?.shipping_details;
+  if (!details) return null;
+  const a = details.address;
+  return {
+    name: details.name,
+    address: {
+      line1: a.line1 ?? null,
+      line2: a.line2 ?? null,
+      city: a.city ?? null,
+      state: a.state ?? null,
+      postalCode: a.postal_code ?? null,
+      country: a.country ?? null,
+    },
+  };
+};
+
+/**
+ * `event` must already be signature-verified and of a handled type; its
+ * `data.object` is the Checkout Session as Stripe sent it.
+ */
+export async function applyCheckoutEvent(
+  event: Stripe.Event & { type: HandledEvent },
+): Promise<EventResult> {
+  const session = event.data.object as Stripe.Checkout.Session;
+  const orderId = session.metadata?.order_id ?? session.client_reference_id;
+
+  return withTransaction(async (tx): Promise<EventResult> => {
+    const fresh = await tx
+      .insert(stripeEvents)
+      .values({ id: event.id, type: event.type })
+      .onConflictDoNothing()
+      .returning({ id: stripeEvents.id });
+    if (fresh.length === 0) return { outcome: "duplicate", slugs: [] };
+
+    if (!isOrderId(orderId)) {
+      console.warn("[stripe-webhook] event without our order id", event.id, event.type);
+      return { outcome: "unknown-order", slugs: [] };
+    }
+
+    const [order] = await tx
+      .select({
+        id: orders.id,
+        status: orders.status,
+        totalCents: orders.totalCents,
+        currency: orders.currency,
+        stripeCheckoutSessionId: orders.stripeCheckoutSessionId,
+      })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .for("update");
+    if (!order) {
+      console.warn("[stripe-webhook] no order for event", event.id, orderId);
+      return { outcome: "unknown-order", orderId, slugs: [] };
+    }
+
+    const facts = {
+      clientReferenceId: session.client_reference_id,
+      amountTotal: session.amount_total,
+      currency: session.currency,
+      paymentStatus: session.payment_status,
+      paymentIntentId: paymentIntentId(session),
+    };
+    let transition = planTransition(event.type, order.status, facts, order);
+
+    // A session other than the one recorded on the order (e.g. one replaced
+    // by a newer checkout) may only end quietly; money arriving on it is
+    // flagged, never counted as this order's payment.
+    if (
+      order.stripeCheckoutSessionId &&
+      order.stripeCheckoutSessionId !== session.id &&
+      transition.kind !== "none" &&
+      transition.kind !== "review"
+    ) {
+      transition =
+        transition.kind === "paid" || transition.kind === "processing"
+          ? { kind: "review", reason: "payment on a superseded session" }
+          : { kind: "none" };
+    }
+
+    const now = new Date();
+    const stripeFields = {
+      stripePaymentStatus: knownPaymentStatus(session.payment_status),
+      stripePaymentIntentId: facts.paymentIntentId,
+      shipping: shippingOf(session),
+      updatedAt: now,
+    };
+
+    switch (transition.kind) {
+      case "none":
+        return { outcome: "none", orderId, slugs: [] };
+
+      case "processing":
+        await tx
+          .update(orders)
+          .set({ status: "processing", ...stripeFields })
+          .where(and(eq(orders.id, orderId), eq(orders.status, "pending")));
+        return { outcome: "processing", orderId, slugs: [] };
+
+      case "paid":
+        await tx
+          .update(orders)
+          .set({ status: "paid", paidAt: now, ...stripeFields })
+          .where(and(eq(orders.id, orderId), inArray(orders.status, ["pending", "processing"])));
+        return { outcome: "paid", orderId, slugs: [] };
+
+      case "review":
+        console.error("[stripe-webhook] order needs review", orderId, transition.reason, event.id);
+        await tx
+          .update(orders)
+          .set({
+            status: "needs_review",
+            ...stripeFields,
+            // Keep the recorded PaymentIntent if this session has none.
+            stripePaymentIntentId: facts.paymentIntentId ?? undefined,
+          })
+          .where(eq(orders.id, orderId));
+        return { outcome: "review", orderId, slugs: [] };
+
+      case "release":
+        return {
+          outcome: "release",
+          orderId,
+          slugs: await releaseInTx(tx, orderId, transition.to, ["pending", "processing"]),
+        };
+    }
+  });
+}

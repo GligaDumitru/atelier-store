@@ -1,0 +1,308 @@
+// Stock reservation and release against a real database: the row locks,
+// conditional updates and constraints that unit tests can't exercise.
+// Stripe is never called. Opt-in because it writes rows:
+//
+//   RUN_DB_TESTS=1 npm run test
+//
+// Point DATABASE_URL at a dev or Neon branch database, never production.
+// Everything it creates (a user, a product, orders) is deleted afterwards.
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { config } from "dotenv";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+config({ path: ".env.local", quiet: true });
+config({ quiet: true });
+
+const enabled = process.env.RUN_DB_TESTS === "1";
+const runId = randomBytes(4).toString("hex");
+const slug = `checkout-test-${runId}`;
+const PRICE = 12345;
+
+type Checkout = typeof import("@/lib/checkout");
+let checkout: Checkout;
+let webhook: typeof import("@/lib/checkout-webhook");
+let db: typeof import("@/db").db;
+let schema: typeof import("@/db/schema");
+let drizzle: typeof import("drizzle-orm");
+
+const users: { id: string; name: string; email: string; role: "customer"; createdAt: Date }[] = [];
+
+const makeUser = async (label: string) => {
+  const user = {
+    id: randomUUID(),
+    name: label,
+    email: `checkout-test+${runId}-${label}@example.test`,
+    role: "customer" as const,
+    createdAt: new Date(),
+  };
+  await db.insert(schema.user).values({ id: user.id, name: user.name, email: user.email });
+  users.push(user);
+  return user;
+};
+
+const stock = async () =>
+  (await db.query.products.findFirst({
+    columns: { stockQuantity: true },
+    where: drizzle.eq(schema.products.slug, slug),
+  }))!.stockQuantity;
+
+const bag = (quantity: number) => ({ lines: [{ slug, size: null, quantity }] });
+
+/** Deletes test orders, then test users and products — oldest runs too. */
+async function sweep(olderThan?: Date) {
+  const { and, eq, inArray, like, lt } = drizzle;
+  const testUsers = await db
+    .select({ id: schema.user.id })
+    .from(schema.user)
+    .where(
+      and(
+        like(schema.user.email, "checkout-test+%@example.test"),
+        olderThan ? lt(schema.user.createdAt, olderThan) : eq(schema.user.email, schema.user.email),
+      ),
+    );
+  const ids = testUsers.map((row) => row.id);
+  if (ids.length > 0) {
+    await db.delete(schema.orders).where(inArray(schema.orders.userId, ids));
+    await db.delete(schema.user).where(inArray(schema.user.id, ids));
+  }
+}
+
+// Each test runs several transactions over the network; the 5 s default is
+// too tight and a timed-out test keeps running into the next one.
+describe.skipIf(!enabled)("checkout reservation against the database", { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    drizzle = await import("drizzle-orm");
+    ({ db } = await import("@/db"));
+    schema = await import("@/db/schema");
+    checkout = await import("@/lib/checkout");
+    webhook = await import("@/lib/checkout-webhook");
+
+    // Earlier cancelled runs: only leftovers over an hour old.
+    await sweep(new Date(Date.now() - 60 * 60 * 1000));
+    await db.delete(schema.products).where(
+      drizzle.and(
+        drizzle.like(schema.products.slug, "checkout-test-%"),
+        drizzle.lt(schema.products.createdAt, new Date(Date.now() - 60 * 60 * 1000)),
+      ),
+    );
+
+    const category = await db.query.categories.findFirst({ columns: { id: true } });
+    if (!category) throw new Error("Seed the catalogue first (npm run db:seed)");
+    await db.insert(schema.products).values({
+      slug,
+      name: "Checkout Test Item",
+      priceCents: PRICE,
+      categoryId: category.id,
+      description: "Created by tests/checkout.db.test.ts",
+      stockQuantity: 1,
+    });
+  });
+
+  afterAll(async () => {
+    if (!db) return;
+    const ids = users.map((user) => user.id);
+    if (ids.length > 0) {
+      await db.delete(schema.orders).where(drizzle.inArray(schema.orders.userId, ids));
+      await db.delete(schema.user).where(drizzle.inArray(schema.user.id, ids));
+    }
+    await db.delete(schema.products).where(drizzle.eq(schema.products.slug, slug));
+    await db.delete(schema.stripeEvents).where(drizzle.like(schema.stripeEvents.id, `evt_test_${runId}_%`));
+  });
+
+  it("sells the last unit exactly once under concurrent checkouts", async () => {
+    const [a, b] = [await makeUser("a"), await makeUser("b")];
+    const results = await Promise.allSettled([
+      checkout.reserveOrder(a, bag(1)),
+      checkout.reserveOrder(b, bag(1)),
+    ]);
+
+    const won = results.filter((r) => r.status === "fulfilled");
+    const lost = results.filter((r) => r.status === "rejected");
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect((lost[0] as PromiseRejectedResult).reason).toBeInstanceOf(checkout.CheckoutRefusal);
+    expect(await stock()).toBe(0);
+
+    // Priced from the database row, snapshot written.
+    const order = (won[0] as PromiseFulfilledResult<Awaited<ReturnType<Checkout["reserveOrder"]>>>).value;
+    const row = await db.query.orders.findFirst({
+      where: drizzle.eq(schema.orders.id, order.id),
+      with: { items: true },
+    });
+    expect(row).toMatchObject({ status: "pending", subtotalCents: PRICE, totalCents: PRICE, currency: "usd" });
+    expect(row!.items).toMatchObject([{ slug, unitPriceCents: PRICE, quantity: 1, lineTotalCents: PRICE }]);
+
+    // Releasing twice returns the stock once.
+    expect(await checkout.releaseOrder(order.id, "cancelled")).toEqual([slug]);
+    expect(await checkout.releaseOrder(order.id, "expired")).toEqual([]);
+    expect(await stock()).toBe(1);
+    const released = await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, order.id) });
+    expect(released).toMatchObject({ status: "cancelled" });
+    expect(released!.stockReleasedAt).not.toBeNull();
+  });
+
+  it("refuses more than is in stock and leaves stock untouched", async () => {
+    const user = await makeUser("c");
+    await expect(checkout.reserveOrder(user, bag(2))).rejects.toBeInstanceOf(checkout.CheckoutRefusal);
+    expect(await stock()).toBe(1);
+  });
+
+  it("allows one open checkout per shopper", async () => {
+    await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+    const user = await makeUser("d");
+    const first = await checkout.reserveOrder(user, bag(1));
+    await expect(checkout.reserveOrder(user, bag(1))).rejects.toThrow(/already have a checkout/);
+    // The refused attempt rolled back its stock decrement.
+    expect(await stock()).toBe(4);
+
+    const sessionless = {
+      id: first.id,
+      totalCents: first.totalCents,
+      currency: first.currency,
+      stripeCheckoutSessionId: null,
+    };
+    // A fresh order without a session may still be waiting on Stripe in
+    // another request: it is left alone.
+    expect(await checkout.closeCheckout({ ...sessionless, createdAt: new Date() })).toEqual({ outcome: "open", slugs: [] });
+    expect(await stock()).toBe(4);
+
+    // One abandoned mid-creation (old, still no session) is released.
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    expect(await checkout.closeCheckout({ ...sessionless, createdAt: old })).toEqual({ outcome: "released", slugs: [slug] });
+    expect(await stock()).toBe(5);
+    await expect(checkout.reserveOrder(user, bag(1))).resolves.toMatchObject({ totalCents: PRICE });
+  });
+
+  it("never cancels an order whose session was saved after it was read", async () => {
+    await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+    const user = await makeUser("race");
+    const order = await checkout.reserveOrder(user, bag(1));
+    // Request B read the order with no session; request A then saved one.
+    await db
+      .update(schema.orders)
+      .set({ stripeCheckoutSessionId: `cs_test_${runId}_race` })
+      .where(drizzle.eq(schema.orders.id, order.id));
+
+    const stale = {
+      id: order.id,
+      totalCents: order.totalCents,
+      currency: order.currency,
+      stripeCheckoutSessionId: null,
+      createdAt: new Date(Date.now() - 10 * 60 * 1000),
+    };
+    expect(await checkout.closeCheckout(stale)).toEqual({ outcome: "open", slugs: [] });
+    const row = await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, order.id) });
+    expect(row).toMatchObject({ status: "pending", stockReleasedAt: null });
+    expect(await stock()).toBe(4);
+    await checkout.releaseOrder(order.id, "cancelled");
+  });
+
+  it("finds a recent paid order whose items are still in the bag", async () => {
+    await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+    const user = await makeUser("recent");
+    const order = await checkout.reserveOrder(user, bag(2));
+    await db
+      .update(schema.orders)
+      .set({ status: "paid", paidAt: new Date(), stripePaymentIntentId: `pi_test_${runId}_recent` })
+      .where(drizzle.eq(schema.orders.id, order.id));
+
+    expect(await checkout.findRecentPurchaseInCart(user.id, bag(2))).toBe(order.id);
+    // Bag already emptied of those items (or fewer of them): no warning.
+    expect(await checkout.findRecentPurchaseInCart(user.id, bag(1))).toBeNull();
+    expect(await checkout.findRecentPurchaseInCart(user.id, { lines: [] })).toBeNull();
+  });
+
+  describe("webhook events", () => {
+    let n = 0;
+    const event = (
+      type: "checkout.session.completed" | "checkout.session.expired" | "checkout.session.async_payment_succeeded",
+      order: { id: string; totalCents: number },
+      sessionId: string,
+      paymentStatus = "paid",
+      id = `evt_test_${runId}_${++n}`,
+    ) =>
+      ({
+        id,
+        type,
+        data: {
+          object: {
+            id: sessionId,
+            client_reference_id: order.id,
+            metadata: { order_id: order.id },
+            amount_total: order.totalCents,
+            currency: "usd",
+            payment_status: paymentStatus,
+            payment_intent: `pi_test_${runId}_${n}`,
+            collected_information: null,
+          },
+        },
+      }) as unknown as Parameters<typeof webhook.applyCheckoutEvent>[0];
+
+    const withSession = async (order: { id: string }, sessionId: string) =>
+      db.update(schema.orders).set({ stripeCheckoutSessionId: sessionId }).where(drizzle.eq(schema.orders.id, order.id));
+    const statusOf = async (id: string) =>
+      (await db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, id) }))!;
+
+    it("marks paid once, ignores the redelivery, and never regresses", async () => {
+      await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+      const user = await makeUser("w1");
+      const order = await checkout.reserveOrder(user, bag(2));
+      const sessionId = `cs_test_${runId}_w1`;
+      await withSession(order, sessionId);
+
+      const completed = event("checkout.session.completed", order, sessionId);
+      expect(await webhook.applyCheckoutEvent(completed)).toMatchObject({ outcome: "paid" });
+      expect(await webhook.applyCheckoutEvent(completed)).toMatchObject({ outcome: "duplicate" });
+
+      const paid = await statusOf(order.id);
+      expect(paid).toMatchObject({ status: "paid", stripePaymentStatus: "paid" });
+      expect(paid.paidAt).not.toBeNull();
+      expect(paid.stripePaymentIntentId).toMatch(/^pi_test_/);
+
+      // A late "expired" can't undo the payment or restock.
+      expect(await webhook.applyCheckoutEvent(event("checkout.session.expired", order, sessionId, "unpaid"))).toMatchObject({ outcome: "none" });
+      expect((await statusOf(order.id)).status).toBe("paid");
+      expect(await stock()).toBe(3);
+    });
+
+    it("restocks an expired checkout exactly once", async () => {
+      await db.update(schema.products).set({ stockQuantity: 5 }).where(drizzle.eq(schema.products.slug, slug));
+      const user = await makeUser("w2");
+      const order = await checkout.reserveOrder(user, bag(2));
+      const sessionId = `cs_test_${runId}_w2`;
+      await withSession(order, sessionId);
+      expect(await stock()).toBe(3);
+
+      const expired = event("checkout.session.expired", order, sessionId, "unpaid");
+      await Promise.all([webhook.applyCheckoutEvent(expired), webhook.applyCheckoutEvent(expired)]);
+      // A different event id with the same effect (e.g. Stripe resend).
+      await webhook.applyCheckoutEvent(event("checkout.session.expired", order, sessionId, "unpaid"));
+
+      expect(await stock()).toBe(5);
+      expect((await statusOf(order.id)).status).toBe("expired");
+    });
+
+    it("flags payment for an order whose stock was already returned", async () => {
+      const user = await makeUser("w3");
+      const order = await checkout.reserveOrder(user, bag(1));
+      const sessionId = `cs_test_${runId}_w3`;
+      await withSession(order, sessionId);
+      await checkout.releaseOrder(order.id, "cancelled");
+
+      expect(await webhook.applyCheckoutEvent(event("checkout.session.completed", order, sessionId))).toMatchObject({ outcome: "review" });
+      expect((await statusOf(order.id)).status).toBe("needs_review");
+    });
+
+    it("flags payment on a session the order no longer points to", async () => {
+      const user = await makeUser("w4");
+      const order = await checkout.reserveOrder(user, bag(1));
+      await withSession(order, `cs_test_${runId}_w4_current`);
+
+      expect(
+        await webhook.applyCheckoutEvent(event("checkout.session.completed", order, `cs_test_${runId}_w4_old`)),
+      ).toMatchObject({ outcome: "review" });
+      expect((await statusOf(order.id)).status).toBe("needs_review");
+    });
+  });
+});

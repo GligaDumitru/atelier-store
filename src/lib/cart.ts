@@ -13,15 +13,20 @@ import { db } from "@/db";
 import { products } from "@/db/schema";
 import {
   type Cart,
+  type CartLine,
   type CartProduct,
   type CartView,
   itemCount,
   parseCart,
   reconcile,
+  removePurchased,
   serializeCart,
 } from "@/lib/cart-core";
 
 const CART_COOKIE = "cart";
+/** Recent orders whose items were taken out of the bag, so a revisit can't do it twice. */
+const PURCHASED_COOKIE = "cart_purchased";
+const PURCHASED_REMEMBERED = 10;
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
 const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL;
@@ -110,3 +115,38 @@ export const getCart = cache(async (): Promise<CartView> => {
 export const getCartCount = cache(async (): Promise<number> =>
   itemCount(await readCartCookie()),
 );
+
+/**
+ * Saves the cart as it can be bought right now (sold-out lines dropped,
+ * quantities clamped) and returns that view. Used when checkout refuses a
+ * bag, so the shopper is never stuck with lines the page can't show.
+ * Only callable from server actions and route handlers.
+ */
+export async function saveReconciledCart(): Promise<CartView> {
+  const cart = await readCartCookie();
+  const view = reconcile(cart, await getCartProducts(cart.lines.map((line) => line.slug)));
+  await writeCartCookie(view.cart);
+  return view;
+}
+
+/**
+ * Takes an order's items out of the bag once, leaving anything added since
+ * checkout started. Only callable from server actions and route handlers.
+ */
+export async function removePurchasedFromCart(
+  orderId: string,
+  bought: CartLine[],
+): Promise<void> {
+  const store = await cookies();
+  const done = (store.get(PURCHASED_COOKIE)?.value ?? "").split(",").filter(Boolean);
+  if (done.includes(orderId)) return;
+
+  await writeCartCookie(removePurchased(await readCartCookie(), bought));
+  store.set(PURCHASED_COOKIE, [orderId, ...done].slice(0, PURCHASED_REMEMBERED).join(","), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge: THIRTY_DAYS,
+  });
+}

@@ -9,7 +9,7 @@ const request = (path: string, cookie?: string) =>
 
 describe("proxy", () => {
   it("only runs on the signed-in areas", () => {
-    expect(config.matcher).toEqual(["/account/:path*", "/admin/:path*"]);
+    expect(config.matcher).toEqual(["/account/:path*", "/admin/:path*", "/checkout/:path*"]);
   });
 
   it.each(["/account", "/admin", "/account/orders?page=2"])(

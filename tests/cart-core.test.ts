@@ -4,6 +4,7 @@ import {
   applyRemove,
   applySetQuantity,
   type Cart,
+  cartContains,
   type CartProduct,
   lineKey,
   MAX_KEY_LENGTH,
@@ -12,6 +13,7 @@ import {
   parseCart,
   prepareForChange,
   reconcile,
+  removePurchased,
   serializeCart,
 } from "@/lib/cart-core";
 
@@ -311,5 +313,32 @@ describe("display prices", () => {
     const view = reconcile(cart(["woven-leather-tote", null, 2]), new Map([["woven-leather-tote", product()]]));
     expect(view.lines[0]).toMatchObject({ unitPrice: 1650, lineTotal: 3300 });
     expect(view.subtotal).toBe(3300);
+  });
+});
+
+describe("removePurchased", () => {
+  const line = (slug: string, size: string | null, quantity: number) => ({ slug, size, quantity });
+
+  it("removes only what the order bought, keeping later additions", () => {
+    const cart = { lines: [line("tote", null, 2), line("belt", "85", 1), line("scarf", null, 1)] };
+    expect(removePurchased(cart, [line("tote", null, 1), line("belt", "85", 1)])).toEqual({
+      lines: [line("tote", null, 1), line("scarf", null, 1)],
+    });
+  });
+
+  it("matches size, and ignores items no longer in the bag", () => {
+    const cart = { lines: [line("belt", "90", 1)] };
+    expect(removePurchased(cart, [line("belt", "85", 1), line("gone", null, 3)])).toEqual(cart);
+  });
+});
+
+describe("cartContains", () => {
+  const line = (slug: string, size: string | null, quantity: number) => ({ slug, size, quantity });
+  it("is true only when every ordered line is fully still in the bag", () => {
+    const cart = { lines: [line("tote", null, 2), line("belt", "85", 1)] };
+    expect(cartContains(cart, [line("tote", null, 2)])).toBe(true);
+    expect(cartContains(cart, [line("tote", null, 3)])).toBe(false);
+    expect(cartContains(cart, [line("belt", "90", 1)])).toBe(false);
+    expect(cartContains(cart, [])).toBe(false);
   });
 });

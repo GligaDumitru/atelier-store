@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CartLineControls } from "@/components/cart-line-controls";
+import { CheckoutButton } from "@/components/checkout-button";
 import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { getCart } from "@/lib/cart";
 import { formatPrice } from "@/lib/catalogue";
@@ -12,12 +13,24 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-async function CartContents() {
+async function CartContents({
+  searchParams,
+}: {
+  searchParams: PageProps<"/cart">["searchParams"];
+}) {
+  const { checkout } = await searchParams;
   // Fresh read: current prices and stock, never the cookie's say-so.
   const { lines, itemCount, subtotal, notices } = await getCart();
 
   return (
     <>
+      {checkout === "cancelled" && (
+        // Arrives with the page, so it is plain content: a live region
+        // inserted together with its text would not be announced anyway.
+        <p className="mb-6 border border-ink px-4 py-3 text-sm">
+          Checkout cancelled — no payment was taken. Your bag is as you left it.
+        </p>
+      )}
       {notices.length > 0 && (
         <ul
           role="status"
@@ -123,11 +136,9 @@ async function CartContents() {
               </dd>
             </dl>
             <p className="text-xs text-muted">
-              Shipping and taxes are calculated at checkout.
+              Free shipping. Sign in to pay securely with Stripe.
             </p>
-            <button type="button" className="btn btn-primary btn-block" disabled>
-              Checkout — coming soon
-            </button>
+            <CheckoutButton />
           </section>
         </div>
       )}
@@ -135,11 +146,11 @@ async function CartContents() {
   );
 }
 
-export default function CartPage() {
+export default function CartPage({ searchParams }: PageProps<"/cart">) {
   return (
     <PageShell title="Your bag" eyebrow="Bag">
       <Suspense fallback={<ShellSkeleton rows={3} />}>
-        <CartContents />
+        <CartContents searchParams={searchParams} />
       </Suspense>
     </PageShell>
   );

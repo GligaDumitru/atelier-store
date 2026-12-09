@@ -1,0 +1,37 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState } from "react";
+import { startCheckout } from "@/app/checkout/actions";
+import { LiveStatus } from "@/components/live-status";
+import { initialCheckoutState } from "@/lib/checkout-state";
+
+/**
+ * Sends no prices or quantities: the server action prices the bag from the
+ * database and redirects to Stripe, or answers here when it can't.
+ */
+export function CheckoutButton() {
+  const [state, formAction, pending] = useActionState(
+    startCheckout,
+    initialCheckoutState,
+  );
+
+  return (
+    <form action={formAction} className="flex flex-col gap-2">
+      {state.confirm && <input type="hidden" name="confirm" value="repeat" />}
+      <button type="submit" className="btn btn-primary btn-block" disabled={pending}>
+        {pending ? "Starting checkout…" : state.confirm ? "Buy again anyway" : "Checkout"}
+      </button>
+      <LiveStatus
+        message={state.message}
+        at={state.at}
+        className={`min-h-4 text-xs ${state.ok ? "text-muted" : "text-danger"}`}
+      />
+      {state.href && (
+        <Link href={state.href} className="link text-xs">
+          View that order
+        </Link>
+      )}
+    </form>
+  );
+}
