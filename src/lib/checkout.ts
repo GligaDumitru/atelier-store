@@ -411,11 +411,16 @@ export async function recordCompletedSession(
   if (!matches) {
     // Same event as the webhook's, so one search finds every order flagged
     // for review (see /admin/stock).
-    log.error("order.needs_review", {
-      orderId: order.id,
-      reason: "completed session does not match order",
-      sessionId: session.id,
-    });
+    log.error(
+      "order.needs_review",
+      {
+        orderId: order.id,
+        reason: "completed session does not match order",
+        sessionId: session.id,
+      },
+      undefined,
+      { fingerprint: [order.id] },
+    );
   }
 
   await db

@@ -183,13 +183,18 @@ export async function applyCheckoutEvent(
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        log.error("order.needs_review", {
-          orderId,
-          reason: transition.reason,
-          eventId: event.id,
-          sessionId: session.id,
-          path: "webhook",
-        });
+        log.error(
+          "order.needs_review",
+          {
+            orderId,
+            reason: transition.reason,
+            eventId: event.id,
+            sessionId: session.id,
+            path: "webhook",
+          },
+          undefined,
+          { fingerprint: [orderId] },
+        );
         // Its stock stays held: money may have been taken, so only a person
         // can decide whether to ship or refund. /admin/stock shows it.
         await tx

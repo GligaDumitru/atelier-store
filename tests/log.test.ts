@@ -127,14 +127,36 @@ describe("log", () => {
     );
   });
 
-  it("groups each report in Sentry by its event name", () => {
+  it("groups a message by its event name alone", () => {
     log.warn("stripe_webhook.no_order_id", { eventId: "evt_1" });
     log.warn("stripe_webhook.order_not_found", { eventId: "evt_2" });
-    log.error("checkout.close_failed", {}, new Error("boom"));
+    log.error("order.needs_review", { orderId: "o1" });
     expect(sentry.scope.setFingerprint.mock.calls).toEqual([
       [["stripe_webhook.no_order_id"]],
       [["stripe_webhook.order_not_found"]],
-      [["checkout.close_failed"]],
+      [["order.needs_review"]],
+    ]);
+  });
+
+  it("keeps Sentry's own grouping for an exception, split by event name", () => {
+    // Different bugs logged under one event name must stay separate issues.
+    log.error("checkout.close_failed", {}, new Error("boom"));
+    expect(sentry.scope.setFingerprint).toHaveBeenCalledWith([
+      "{{ default }}",
+      "checkout.close_failed",
+    ]);
+  });
+
+  it("uses the caller's fingerprint after the event name when given", () => {
+    log.error("order.needs_review", { orderId: "o1" }, undefined, {
+      fingerprint: ["o1"],
+    });
+    log.error("stripe_webhook.failed", {}, new Error("boom"), {
+      fingerprint: ["checkout.session.completed"],
+    });
+    expect(sentry.scope.setFingerprint.mock.calls).toEqual([
+      [["order.needs_review", "o1"]],
+      [["stripe_webhook.failed", "checkout.session.completed"]],
     ]);
   });
 

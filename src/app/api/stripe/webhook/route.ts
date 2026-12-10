@@ -21,7 +21,12 @@ const json = (status: number, body: Record<string, unknown>) =>
 export async function POST(request: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!secret) {
-    log.error("stripe_webhook.failed", { reason: "secret_missing" });
+    log.error(
+      "stripe_webhook.failed",
+      { reason: "secret_missing" },
+      undefined,
+      { fingerprint: ["unverified"] },
+    );
     return json(500, { error: "not configured" });
   }
 
@@ -32,7 +37,12 @@ export async function POST(request: Request) {
   try {
     stripe = getStripe();
   } catch (error) {
-    log.error("stripe_webhook.failed", { reason: "client_unavailable" }, error);
+    log.error(
+      "stripe_webhook.failed",
+      { reason: "client_unavailable" },
+      error,
+      { fingerprint: ["unverified"] },
+    );
     return json(500, { error: "not configured" });
   }
 
@@ -45,7 +55,9 @@ export async function POST(request: Request) {
     if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
       return json(400, { error: "invalid signature" });
     }
-    log.error("stripe_webhook.failed", { reason: "verify_failed" }, error);
+    log.error("stripe_webhook.failed", { reason: "verify_failed" }, error, {
+      fingerprint: ["unverified"],
+    });
     return json(500, { error: "verification failed" });
   }
 
@@ -65,6 +77,7 @@ export async function POST(request: Request) {
       "stripe_webhook.failed",
       { reason: "apply_failed", eventId: event.id, eventType: event.type },
       error,
+      { fingerprint: [event.type] },
     );
     return json(500, { error: "processing failed" });
   }

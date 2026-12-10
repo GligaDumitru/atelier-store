@@ -23,6 +23,15 @@ import {
 
 type Level = "info" | "warn" | "error";
 
+/**
+ * How Sentry groups a report. By default a message is one issue per event
+ * name, and an exception keeps Sentry's own grouping (by stack) split by event
+ * name, so different bugs logged under one name stay separate issues. Pass
+ * `fingerprint` to group by the event name plus these values instead, as the
+ * spec does for alerting events (one `order.needs_review` issue per order).
+ */
+export type ReportOptions = { fingerprint?: string[] };
+
 type LogLine = {
   level: Level;
   event: string;
@@ -40,13 +49,20 @@ function report(
   event: string,
   fields: LogFields,
   error: unknown,
+  options: ReportOptions | undefined,
 ) {
+  const isException = level === "error" && error !== undefined;
   Sentry.withScope((scope) => {
     scope.setTag("event", event);
-    // One issue per event name: alerts and triage key on it, not on a stack.
-    scope.setFingerprint([event]);
+    scope.setFingerprint(
+      options?.fingerprint
+        ? [event, ...options.fingerprint]
+        : isException
+          ? ["{{ default }}", event]
+          : [event],
+    );
     scope.setExtras(fields);
-    if (level === "error" && error !== undefined) {
+    if (isException) {
       Sentry.captureException(error);
     } else {
       Sentry.captureMessage(event, level === "warn" ? "warning" : "error");
@@ -59,13 +75,14 @@ function write(
   event: string,
   fields?: Record<string, unknown>,
   error?: unknown,
+  options?: ReportOptions,
 ) {
   try {
     const picked = pickFields(fields);
     const line: LogLine = { level, event, ...picked };
     if (error !== undefined) line.error = describeError(error);
     WRITERS[level](JSON.stringify(line));
-    if (level !== "info") report(level, event, picked, error);
+    if (level !== "info") report(level, event, picked, error, options);
   } catch {
     // Never let logging break the caller.
   }
@@ -75,11 +92,21 @@ export const log = {
   info(event: string, fields?: Record<string, unknown>) {
     write("info", event, fields);
   },
-  warn(event: string, fields?: Record<string, unknown>, error?: unknown) {
-    write("warn", event, fields, error);
+  warn(
+    event: string,
+    fields?: Record<string, unknown>,
+    error?: unknown,
+    options?: ReportOptions,
+  ) {
+    write("warn", event, fields, error, options);
   },
-  error(event: string, fields?: Record<string, unknown>, error?: unknown) {
-    write("error", event, fields, error);
+  error(
+    event: string,
+    fields?: Record<string, unknown>,
+    error?: unknown,
+    options?: ReportOptions,
+  ) {
+    write("error", event, fields, error, options);
   },
   /**
    * Wait (at most `ms`) for queued reports to be sent, before a serverless
