@@ -1,0 +1,17 @@
+# Git hooks, installed by lefthook's own postinstall on `npm install`
+# (skipped when CI is set, so Actions and Vercel never touch .git).
+#
+# pre-commit fixes staged files only: ESLint first, then Prettier, so the
+# formatter has the last word. `stage_fixed` restages what they changed.
+# Skip with `git commit --no-verify`; CI's `Format check` still catches it.
+pre-commit:
+  piped: true
+  jobs:
+    - name: eslint
+      glob: "*.{ts,tsx,js,mjs,mts}"
+      run: npx eslint --fix --no-warn-ignored {staged_files}
+      stage_fixed: true
+
+    - name: prettier
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
