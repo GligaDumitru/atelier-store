@@ -25,7 +25,6 @@ import {
   type HandledEvent,
   type Transition,
 } from "@/lib/checkout-core";
-import { log } from "@/lib/log";
 
 export type EventResult = {
   outcome: "duplicate" | "unknown-order" | Transition["kind"];
@@ -38,7 +37,18 @@ export type EventResult = {
    * stored status (spec 0003, AC-8).
    */
   review?: { reason: string; userId: string; sessionId: string };
+  /**
+   * Something worth a warning that changed nothing on its own. Like `review`,
+   * the caller logs it after commit and flushes before replying, so a rolled
+   * back attempt never reports and a stored one always does.
+   */
+  warning?: WebhookWarning;
 };
+
+export type WebhookWarning =
+  | { event: "stripe_webhook.no_order_id" }
+  | { event: "stripe_webhook.order_not_found"; orderId: string }
+  | { event: "stripe_webhook.missing_shipping"; orderId: string };
 
 type ShippingDetails = NonNullable<
   NonNullable<
@@ -90,11 +100,11 @@ export async function applyCheckoutEvent(
     if (fresh.length === 0) return { outcome: "duplicate", slugs: [] };
 
     if (!isOrderId(orderId)) {
-      log.warn("stripe_webhook.no_order_id", {
-        eventId: event.id,
-        eventType: event.type,
-      });
-      return { outcome: "unknown-order", slugs: [] };
+      return {
+        outcome: "unknown-order",
+        slugs: [],
+        warning: { event: "stripe_webhook.no_order_id" },
+      };
     }
 
     const [order] = await tx
@@ -110,11 +120,12 @@ export async function applyCheckoutEvent(
       .where(eq(orders.id, orderId))
       .for("update");
     if (!order) {
-      log.warn("stripe_webhook.order_not_found", {
-        eventId: event.id,
+      return {
+        outcome: "unknown-order",
         orderId,
-      });
-      return { outcome: "unknown-order", orderId, slugs: [] };
+        slugs: [],
+        warning: { event: "stripe_webhook.order_not_found", orderId },
+      };
     }
 
     const facts = {
@@ -145,17 +156,13 @@ export async function applyCheckoutEvent(
 
     const now = new Date();
     const shipping = shippingOf(session);
-    if (
+    // Checkout always collects an address; none usually means the webhook
+    // endpoint runs an API version this code doesn't read.
+    const warning: WebhookWarning | undefined =
       !shipping &&
       (transition.kind === "paid" || transition.kind === "processing")
-    ) {
-      // Checkout always collects an address; none usually means the webhook
-      // endpoint runs an API version this code doesn't read.
-      log.warn("stripe_webhook.missing_shipping", {
-        eventId: event.id,
-        orderId,
-      });
-    }
+        ? { event: "stripe_webhook.missing_shipping", orderId }
+        : undefined;
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
       // A later event without these (e.g. async_payment_succeeded from an
@@ -174,7 +181,7 @@ export async function applyCheckoutEvent(
           .update(orders)
           .set({ status: "processing", ...stripeFields })
           .where(and(eq(orders.id, orderId), eq(orders.status, "pending")));
-        return { outcome: "processing", orderId, slugs: [] };
+        return { outcome: "processing", orderId, slugs: [], warning };
 
       case "paid":
         await tx
@@ -186,7 +193,7 @@ export async function applyCheckoutEvent(
               inArray(orders.status, ["pending", "processing"]),
             ),
           );
-        return { outcome: "paid", orderId, slugs: [] };
+        return { outcome: "paid", orderId, slugs: [], warning };
 
       case "review":
         // Its stock stays held: money may have been taken, so only a person

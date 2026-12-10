@@ -28,6 +28,7 @@ import {
   CURRENCY,
   draftOrder,
   INTEGRATION_IDENTIFIER,
+  mayHaveCreatedSession,
   RECENT_PURCHASE_MS,
   SESSION_TTL_MS,
   sessionMatchesOrder,
@@ -266,49 +267,96 @@ export async function releaseInTx(
 }
 
 /**
+ * The Checkout Session request for a reserved order. Built once per attempt:
+ * replaying it under the same idempotency key needs the identical body, and
+ * `expires_at` would differ if it were rebuilt.
+ */
+const sessionParams = (
+  order: ReservedOrder,
+  origin: string,
+): Stripe.Checkout.SessionCreateParams => ({
+  mode: "payment",
+  line_items: toStripeLineItems(order.lines, order.currency),
+  client_reference_id: order.id,
+  metadata: { order_id: order.id },
+  payment_intent_data: { metadata: { order_id: order.id } },
+  customer_email: order.email,
+  shipping_address_collection: {
+    allowed_countries: [...SHIPPING_COUNTRIES],
+  },
+  shipping_options: [
+    {
+      shipping_rate_data: {
+        type: "fixed_amount",
+        display_name: "Free shipping",
+        fixed_amount: { amount: 0, currency: order.currency },
+      },
+    },
+  ],
+  // From now, not from the reservation, so the minimum always holds.
+  expires_at: Math.floor((Date.now() + SESSION_TTL_MS) / 1000),
+  success_url: `${origin}/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
+  cancel_url: `${origin}/checkout/cancel?order=${order.id}`,
+  integration_identifier: INTEGRATION_IDENTIFIER,
+});
+
+/** How long the clean up replay may take; the shopper is still waiting. */
+const ORPHAN_REPLAY_TIMEOUT_MS = 10_000;
+
+/**
+ * A create that timed out may still have made the session. Replaying the
+ * identical request under the same idempotency key returns that session
+ * (Stripe keeps a key's result for 24 hours) rather than a second one, so it
+ * can be expired: its order is already cancelled and its stock back on sale.
+ * Best effort. If the replay fails too, the session lapses at `expires_at`,
+ * and a payment on it reaches the webhook as an order whose stock was
+ * released, which is flagged for review.
+ */
+async function expireOrphanedSession(
+  stripe: Stripe,
+  params: Stripe.Checkout.SessionCreateParams,
+  idempotencyKey: string,
+): Promise<void> {
+  try {
+    const session = await stripe.checkout.sessions.create(params, {
+      idempotencyKey,
+      timeout: ORPHAN_REPLAY_TIMEOUT_MS,
+      maxNetworkRetries: 0,
+    });
+    if (session.status === "open")
+      await stripe.checkout.sessions.expire(session.id);
+  } catch {
+    // Nothing more to do: the caller logs the original failure.
+  }
+}
+
+/**
  * Opens the Stripe Checkout Session for a reserved order and records its id.
- * If Stripe can't open it, the reservation is undone before rethrowing.
+ * If Stripe can't open it, the reservation is undone before rethrowing, and a
+ * session Stripe may have made anyway is expired.
  */
 export async function openCheckoutSession(
   order: ReservedOrder,
 ): Promise<string> {
-  let stripe: Stripe;
+  // A retried request for the same order returns the same session.
+  const idempotencyKey = `checkout-session-${order.id}`;
+  let stripe: Stripe | undefined;
+  let params: Stripe.Checkout.SessionCreateParams | undefined;
   let session: Stripe.Checkout.Session;
   try {
     // Inside the try: missing config must hand the reserved stock back too.
     stripe = getStripe();
-    const origin = appOrigin();
-    session = await stripe.checkout.sessions.create(
-      {
-        mode: "payment",
-        line_items: toStripeLineItems(order.lines, order.currency),
-        client_reference_id: order.id,
-        metadata: { order_id: order.id },
-        payment_intent_data: { metadata: { order_id: order.id } },
-        customer_email: order.email,
-        shipping_address_collection: {
-          allowed_countries: [...SHIPPING_COUNTRIES],
-        },
-        shipping_options: [
-          {
-            shipping_rate_data: {
-              type: "fixed_amount",
-              display_name: "Free shipping",
-              fixed_amount: { amount: 0, currency: order.currency },
-            },
-          },
-        ],
-        // From now, not from the reservation, so the minimum always holds.
-        expires_at: Math.floor((Date.now() + SESSION_TTL_MS) / 1000),
-        success_url: `${origin}/checkout/complete?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/checkout/cancel?order=${order.id}`,
-        integration_identifier: INTEGRATION_IDENTIFIER,
-      },
-      // A retried request for the same order returns the same session.
-      { idempotencyKey: `checkout-session-${order.id}` },
-    );
+    params = sessionParams(order, appOrigin());
+    session = await stripe.checkout.sessions.create(params, {
+      idempotencyKey,
+    });
   } catch (error) {
-    await releaseOrder(order.id, "cancelled");
+    try {
+      await releaseOrder(order.id, "cancelled");
+    } finally {
+      if (stripe && params && mayHaveCreatedSession(error))
+        await expireOrphanedSession(stripe, params, idempotencyKey);
+    }
     throw error;
   }
 

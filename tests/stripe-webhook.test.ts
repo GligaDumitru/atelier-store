@@ -186,6 +186,42 @@ describe("POST /api/stripe/webhook", () => {
     expect(mocks.log.warn).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ event: "stripe_webhook.no_order_id" }, "unknown-order"],
+    [
+      { event: "stripe_webhook.order_not_found", orderId: ORDER_ID },
+      "unknown-order",
+    ],
+    [{ event: "stripe_webhook.missing_shipping", orderId: ORDER_ID }, "paid"],
+  ] as const)(
+    "logs %o after the event is applied, and flushes before replying",
+    async (warning, outcome) => {
+      mocks.apply.mockResolvedValue({ outcome, slugs: [], warning });
+      const body = eventBody("checkout.session.completed", "evt_w");
+      const response = await post(body, signed(body));
+      expect(response.status).toBe(200);
+      const { event, ...fields } = warning;
+      expect(mocks.log.warn).toHaveBeenCalledExactlyOnceWith(event, {
+        eventId: "evt_w",
+        eventType: "checkout.session.completed",
+        ...fields,
+      });
+      expect(mocks.log.error).not.toHaveBeenCalled();
+      // Logged only once applyCheckoutEvent (and its transaction) finished,
+      // and sent before the reply.
+      expect(mocks.apply.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.log.warn.mock.invocationCallOrder[0]!,
+      );
+      expect(mocks.log.flush).toHaveBeenCalledWith(2000);
+    },
+  );
+
+  it("doesn't wait on a flush when there is nothing to report", async () => {
+    const body = eventBody("checkout.session.completed");
+    expect((await post(body, signed(body))).status).toBe(200);
+    expect(mocks.log.flush).not.toHaveBeenCalled();
+  });
+
   it("still answers 200 for a stored review when reporting fails to flush", async () => {
     mocks.apply.mockResolvedValue({
       outcome: "review",

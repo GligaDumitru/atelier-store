@@ -19,6 +19,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -394,6 +395,20 @@ describe.skipIf(!enabled)(
           where: drizzle.eq(schema.orders.id, id),
         }))!;
 
+      /**
+       * Paid, processing and flagged orders keep their units; this puts the
+       * stock back once the test ends, so later tests can still reserve.
+       */
+      const keepStock = async () => {
+        const before = await stock();
+        onTestFinished(async () => {
+          await db
+            .update(schema.products)
+            .set({ stockQuantity: before })
+            .where(drizzle.eq(schema.products.slug, slug));
+        });
+      };
+
       it("marks paid once, ignores the redelivery, and never regresses", async () => {
         await db
           .update(schema.products)
@@ -502,6 +517,158 @@ describe.skipIf(!enabled)(
           ),
         ).toMatchObject({ outcome: "review" });
         expect((await statusOf(order.id)).status).toBe("needs_review");
+      });
+
+      it("returns warnings for the route to log after commit, logging nothing itself", async () => {
+        const warn = vi.spyOn(log, "warn");
+        await keepStock();
+        const user = await makeUser("w4w");
+        const order = await checkout.reserveOrder(user, bag(1));
+        const sessionId = `cs_test_${runId}_w4w`;
+        await withSession(order, sessionId);
+
+        expect(
+          await webhook.applyCheckoutEvent(
+            event(
+              "checkout.session.completed",
+              order,
+              sessionId,
+              "paid",
+              undefined,
+              { client_reference_id: null, metadata: {} },
+            ),
+          ),
+        ).toMatchObject({
+          outcome: "unknown-order",
+          warning: { event: "stripe_webhook.no_order_id" },
+        });
+
+        const missing = { id: randomUUID(), totalCents: order.totalCents };
+        expect(
+          await webhook.applyCheckoutEvent(
+            event("checkout.session.completed", missing, sessionId),
+          ),
+        ).toMatchObject({
+          outcome: "unknown-order",
+          warning: {
+            event: "stripe_webhook.order_not_found",
+            orderId: missing.id,
+          },
+        });
+
+        // Paid with no address: stored, and the warning comes back with it.
+        expect(
+          await webhook.applyCheckoutEvent(
+            event("checkout.session.completed", order, sessionId),
+          ),
+        ).toMatchObject({
+          outcome: "paid",
+          warning: {
+            event: "stripe_webhook.missing_shipping",
+            orderId: order.id,
+          },
+        });
+        expect((await statusOf(order.id)).status).toBe("paid");
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it("returns no warning for a paid event that carries the address", async () => {
+        await keepStock();
+        const user = await makeUser("w4a");
+        const order = await checkout.reserveOrder(user, bag(1));
+        const sessionId = `cs_test_${runId}_w4a`;
+        await withSession(order, sessionId);
+        const result = await webhook.applyCheckoutEvent(
+          event(
+            "checkout.session.completed",
+            order,
+            sessionId,
+            "paid",
+            undefined,
+            {
+              collected_information: {
+                shipping_details: address("4 Stored St"),
+              },
+            },
+          ),
+        );
+        expect(result).toMatchObject({ outcome: "paid" });
+        expect(result.warning).toBeUndefined();
+      });
+
+      it("warns about a missing address when a delayed payment completes", async () => {
+        await keepStock();
+        const user = await makeUser("w4p");
+        const order = await checkout.reserveOrder(user, bag(1));
+        const sessionId = `cs_test_${runId}_w4p`;
+        await withSession(order, sessionId);
+
+        // Completed but unpaid (a delayed method): the order moves to
+        // processing, and the missing address is still worth a warning.
+        expect(
+          await webhook.applyCheckoutEvent(
+            event("checkout.session.completed", order, sessionId, "unpaid"),
+          ),
+        ).toMatchObject({
+          outcome: "processing",
+          warning: {
+            event: "stripe_webhook.missing_shipping",
+            orderId: order.id,
+          },
+        });
+        expect((await statusOf(order.id)).status).toBe("processing");
+      });
+
+      it("warns only once when Stripe redelivers the same event", async () => {
+        await keepStock();
+        const user = await makeUser("w4d");
+        const order = await checkout.reserveOrder(user, bag(1));
+        const sessionId = `cs_test_${runId}_w4d`;
+        await withSession(order, sessionId);
+        const completed = event("checkout.session.completed", order, sessionId);
+
+        expect(await webhook.applyCheckoutEvent(completed)).toMatchObject({
+          outcome: "paid",
+          warning: { event: "stripe_webhook.missing_shipping" },
+        });
+        const again = await webhook.applyCheckoutEvent(completed);
+        expect(again).toMatchObject({ outcome: "duplicate" });
+        expect(again.warning).toBeUndefined();
+
+        const noId = event(
+          "checkout.session.completed",
+          order,
+          sessionId,
+          "paid",
+          undefined,
+          { client_reference_id: null, metadata: {} },
+        );
+        expect((await webhook.applyCheckoutEvent(noId)).warning).toBeDefined();
+        const noIdAgain = await webhook.applyCheckoutEvent(noId);
+        expect(noIdAgain).toMatchObject({ outcome: "duplicate" });
+        expect(noIdAgain.warning).toBeUndefined();
+      });
+
+      it("doesn't warn about the address of a payment it flags for review", async () => {
+        await keepStock();
+        const user = await makeUser("w4r");
+        const order = await checkout.reserveOrder(user, bag(1));
+        await withSession(order, `cs_test_${runId}_w4r_current`);
+
+        // Paid on a replaced session: flagged, and the address that session
+        // lacks isn't this order's, so there is nothing to warn about.
+        const result = await webhook.applyCheckoutEvent(
+          event(
+            "checkout.session.completed",
+            order,
+            `cs_test_${runId}_w4r_old`,
+          ),
+        );
+        expect(result).toMatchObject({
+          outcome: "review",
+          review: { reason: "payment on a superseded session" },
+        });
+        expect(result.warning).toBeUndefined();
       });
 
       const address = (line1: string) => ({
@@ -1021,6 +1188,144 @@ describe.skipIf(!enabled)(
           );
           expect((await orderRow(order.id))!.status).toBe("cancelled");
           expect(await stock()).toBe(5);
+        });
+
+        it("doesn't replay a create Stripe plainly refused", async () => {
+          const order = await checkout.reserveOrder(
+            await makeUser("os2b"),
+            bag(1),
+          );
+          stripe.create.mockRejectedValue(
+            Object.assign(new Error("bad request"), {
+              type: "StripeInvalidRequestError",
+              statusCode: 400,
+            }),
+          );
+          await expect(checkout.openCheckoutSession(order)).rejects.toThrow(
+            "bad request",
+          );
+          expect(stripe.create).toHaveBeenCalledTimes(1);
+          expect(stripe.expire).not.toHaveBeenCalled();
+        });
+
+        it("expires the session a timed out create made anyway", async () => {
+          await db
+            .update(schema.products)
+            .set({ stockQuantity: 5 })
+            .where(drizzle.eq(schema.products.slug, slug));
+          const order = await checkout.reserveOrder(
+            await makeUser("os2c"),
+            bag(2),
+          );
+          const timeout = Object.assign(new Error("Request aborted"), {
+            type: "StripeConnectionError",
+          });
+          const made = session(order);
+          // The first call timed out, but Stripe made the session: the replay
+          // under the same key returns it.
+          stripe.create
+            .mockRejectedValueOnce(timeout)
+            .mockResolvedValueOnce(made);
+          stripe.expire.mockResolvedValue({ ...made, status: "expired" });
+
+          await expect(checkout.openCheckoutSession(order)).rejects.toBe(
+            timeout,
+          );
+          const [[first, firstOptions], [replay, replayOptions]] =
+            stripe.create.mock.calls;
+          expect(replay).toBe(first);
+          expect(replayOptions).toMatchObject({
+            idempotencyKey: firstOptions.idempotencyKey,
+            maxNetworkRetries: 0,
+          });
+          expect(stripe.expire).toHaveBeenCalledWith(made.id);
+          expect((await orderRow(order.id))!.status).toBe("cancelled");
+          expect(await stock()).toBe(5);
+        });
+
+        it("still cancels the order when the replay fails too", async () => {
+          const order = await checkout.reserveOrder(
+            await makeUser("os2d"),
+            bag(1),
+          );
+          const timeout = Object.assign(new Error("Request aborted"), {
+            type: "StripeConnectionError",
+          });
+          stripe.create.mockRejectedValue(timeout);
+          await expect(checkout.openCheckoutSession(order)).rejects.toBe(
+            timeout,
+          );
+          expect(stripe.create).toHaveBeenCalledTimes(2);
+          expect(stripe.expire).not.toHaveBeenCalled();
+          expect((await orderRow(order.id))!.status).toBe("cancelled");
+        });
+
+        it("replays after a Stripe server error too, under the same key", async () => {
+          const order = await checkout.reserveOrder(
+            await makeUser("os2e"),
+            bag(1),
+          );
+          const serverError = Object.assign(new Error("api error"), {
+            type: "StripeAPIError",
+            statusCode: 500,
+          });
+          const made = session(order);
+          stripe.create
+            .mockRejectedValueOnce(serverError)
+            .mockResolvedValueOnce(made);
+          stripe.expire.mockResolvedValue({ ...made, status: "expired" });
+
+          await expect(checkout.openCheckoutSession(order)).rejects.toBe(
+            serverError,
+          );
+          expect(stripe.create).toHaveBeenCalledTimes(2);
+          expect(stripe.create.mock.calls[1][1]).toMatchObject({
+            idempotencyKey: `checkout-session-${order.id}`,
+          });
+          expect(stripe.expire).toHaveBeenCalledExactlyOnceWith(made.id);
+          expect((await orderRow(order.id))!.status).toBe("cancelled");
+        });
+
+        it("leaves a replayed session alone when it is no longer open", async () => {
+          const order = await checkout.reserveOrder(
+            await makeUser("os2f"),
+            bag(1),
+          );
+          const timeout = Object.assign(new Error("Request aborted"), {
+            type: "StripeConnectionError",
+          });
+          stripe.create
+            .mockRejectedValueOnce(timeout)
+            .mockResolvedValueOnce(session(order, { status: "expired" }));
+
+          await expect(checkout.openCheckoutSession(order)).rejects.toBe(
+            timeout,
+          );
+          expect(stripe.create).toHaveBeenCalledTimes(2);
+          expect(stripe.expire).not.toHaveBeenCalled();
+          expect((await orderRow(order.id))!.status).toBe("cancelled");
+        });
+
+        it("still cancels the order when expiring the replayed session fails", async () => {
+          const order = await checkout.reserveOrder(
+            await makeUser("os2g"),
+            bag(1),
+          );
+          const timeout = Object.assign(new Error("Request aborted"), {
+            type: "StripeConnectionError",
+          });
+          const made = session(order);
+          stripe.create
+            .mockRejectedValueOnce(timeout)
+            .mockResolvedValueOnce(made);
+          stripe.expire.mockRejectedValue(new Error("expire failed"));
+
+          // The shopper sees the original failure, not the clean up's.
+          await expect(checkout.openCheckoutSession(order)).rejects.toBe(
+            timeout,
+          );
+          expect(stripe.expire).toHaveBeenCalledWith(made.id);
+          expect((await orderRow(order.id))!.status).toBe("cancelled");
         });
 
         it("expires a session that doesn't match the order and returns the stock", async () => {
