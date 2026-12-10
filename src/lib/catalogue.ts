@@ -489,3 +489,7 @@ const withCents = new Intl.NumberFormat("en-US", {
  */
 export const formatPrice = (price: number) =>
   (Number.isInteger(price) ? wholeDollars : withCents).format(price);
+
+/** "1 piece", "12 pieces": the product count above a listing. */
+export const pieceCount = (count: number) =>
+  `${count} ${count === 1 ? "piece" : "pieces"}`;

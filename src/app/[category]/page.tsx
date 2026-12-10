@@ -9,6 +9,7 @@ import {
   getAllCategorySlugs,
   getCategory,
   getCategoryProducts,
+  pieceCount,
 } from "@/lib/catalogue";
 
 type Params = PageProps<"/[category]">["params"];
@@ -63,7 +64,6 @@ async function Collection({ params }: { params: Params }) {
   // department without going back up a level.
   const filters = category.departmentCategories;
   const allHref = category.parent?.href ?? `/${category.slug}`;
-  const count = `${products.length} ${products.length === 1 ? "piece" : "pieces"}`;
 
   return (
     <>
@@ -137,7 +137,9 @@ async function Collection({ params }: { params: Params }) {
 
         {products.length > 0 ? (
           <>
-            <p className="rule-strong pt-4 text-xs text-muted">{count}</p>
+            <p className="rule-strong pt-4 text-xs text-muted">
+              {pieceCount(products.length)}
+            </p>
             <ul className="product-grid mt-6">
               {products.map((product) => (
                 <ProductTile key={product.slug} product={product} />
