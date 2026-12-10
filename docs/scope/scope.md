@@ -20,7 +20,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | G | Admin stock | Existing | existing |
 | H | CI, review & branch protection | Existing | existing |
 | 1 | Hosting & environments | Foundation | done |
-| 2 | Developer tooling & dependency upkeep | Foundation | in-progress |
+| 2 | Developer tooling & dependency upkeep | Foundation | done |
 | 3 | Error pages & monitoring | Foundation | planned |
 | 4 | Missed checkout sweep | Slice 1 | planned |
 | 5 | Admin orders & fulfilment | Slice 1 | planned |
@@ -75,7 +75,7 @@ spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/ap
 - [x] Review it (fresh model): `/check review hosting & environments`
 - [x] Document it: `/document hosting & environments`
 
-### 2. Developer tooling & dependency upkeep · in-progress · Beta
+### 2. Developer tooling & dependency upkeep · done · Beta
 Small things that slow you down or will bite later: no formatter or commit hooks, `eslint-config-next` (16.5.0) ahead of `next` (16.4.5), 4 moderate dev only advisories through `drizzle-kit`'s old `esbuild`, and a README that is still the create-next-app boilerplate.
 **Done when:** one formatter runs in CI and on commit; `next` and `eslint-config-next` are on the same version; `npm audit` is clean or each remaining advisory is written down with a reason; the README explains local setup, env vars, the database branch and the test commands.
 spec: [0002](../specs/0002-developer-tooling-dependency-upkeep.md) · code in `.prettierrc.json`, `lefthook.yml`, `.github/workflows/ci.yml`, `tests/tooling-config.test.ts`
@@ -86,7 +86,7 @@ spec: [0002](../specs/0002-developer-tooling-dependency-upkeep.md) · code in `.
   - [x] PR B: format check and audit gate in CI, advisory log (AC-3, AC-8, AC-9)
   - [x] PR B: lefthook hooks, editor files, import order test, `.nvmrc`, blame ignore, new README (AC-4, AC-5, AC-10, AC-11, AC-12, AC-13)
 - [x] Verify it: `/check verify developer tooling` (AC-7 verified by config test; the live grouped Dependabot PR is still to be seen, see Later)
-- [ ] Test it: `/test developer tooling`
+- [x] Test it: `/test developer tooling` (config tests for AC-1, AC-4, AC-5, AC-11, AC-12 added to `tests/tooling-config.test.ts`; AC-2, AC-9, AC-10 stay manual)
 
 ### 3. Error pages & monitoring · needs a decision
 There is no `error.tsx`, `global-error.tsx` or `not-found.tsx`, so failures show framework defaults. 27 `console` calls are the only signal, and an order flagged `needs_review` only reaches the logs.

@@ -1,7 +1,7 @@
 # 0002. Format with Prettier through lefthook and CI, align Next.js, gate audits and rewrite the README
 
 **Date**: 2026-12-10
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
