@@ -30,6 +30,10 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 9 | Sitemap & robots | Slice 2 | done |
 | 10 | Admin categories | Slice 3 | planned |
 | 11 | Performance baseline | Slice 3 | planned |
+| 12 | Codebase cleanup pass | Slice 1 | in-progress |
+| 13 | Abuse limits for checkout and search | Slice 1 | planned |
+| 14 | Checkout reporting and session fixes | Slice 2 | planned |
+| 15 | Auth and Stripe best practice review | Slice 2 | planned |
 
 ## Already built
 
@@ -105,6 +109,20 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
 
 ## Slice 1: A real order can be bought, kept safe and shipped
 
+### 12. Codebase cleanup pass · in-progress · Beta
+A code-simplifier pass made 7 cleanup commits that should not change behavior (shared slug rule, `sessionFacts()`, `nameOrSlugContains()`, `pieceCount()`, unused exports dropped, nested ternaries replaced). Unit tests pass; the DB tests did not run, and one commit touches checkout and the webhook.
+**Done when:** `RUN_DB_TESTS=1 npm run test` passes on a Neon dev branch; a fresh code review and `/security-review` find no change in behavior; the branch merges through the protected `main` flow.
+code on branch `refactor/codebase-simplify-pass`
+- [x] Build it: code-simplifier pass, one commit per area
+- [x] Run the DB tests against a dev branch: `RUN_DB_TESTS=1 npm run test`
+- [x] Review it (fresh model): `/code-review high` and `/security-review` on the branch (no findings)
+- [x] Open the PR: `refactor: simplify code across lib, cart, checkout, admin, auth and ui`
+
+### 13. Abuse limits for checkout and search · needs a decision
+One checkout can hold up to 200 units of a product (20 lines of 10, sizes counted together) for 31 minutes, and nothing limits how often a shopper starts one, so a few accounts could keep a limited item showing sold out. Search has the same gap in a smaller way: every new query is a new cache entry and 2 to 3 database queries, with no rate limit on `/search`. Found by the cleanup audit (#12).
+**Done when:** one checkout can hold at most a set number of units of any product; starting checkout is rate limited per user, with a clear message when refused; `/search` is rate limited per client; the limits are tested and written in AGENTS.md.
+- [ ] Design it (spec): `/architect abuse limits for checkout and search`
+
 ### 4. Missed checkout sweep · needs a decision
 `orders_open_expires_idx` exists "for the sweep of open orders whose webhook may have been missed", but no job runs it. If Stripe's `expired` event never arrives, that stock stays held forever. Tracked in issue #11; it must land before the first real deployment (#10).
 **Done when:** a scheduled job finds `pending` and `processing` orders past `expires_at`, asks Stripe for the session's real state, and records payment or releases stock exactly once (through the existing `releaseOrder` guards), even when the webhook arrives at the same time; a session Stripe reports as paid is never released; an order with no session is released once it is 5 minutes old; the job can't be triggered from the public internet; each run is logged; running it twice changes nothing; the "past expiry" note on `/admin/stock` says when the sweep runs instead of promising the units come back on their own.
@@ -122,6 +140,11 @@ Unit and DB tests are strong, but nothing drives a real browser through the whol
 
 ## Slice 2: Handle trouble and lock it down
 
+### 14. Checkout reporting and session fixes
+Two small gaps the cleanup audit (#12) found. The webhook's `no_order_id`, `order_not_found` and `missing_shipping` warnings are logged inside the transaction and never flushed, which breaks the "report after commit, flush before replying" rule. And if Stripe's session create times out after Stripe made the session, the order is cancelled but the session stays open.
+**Done when:** those three warnings come back from the transaction as data and are logged and flushed after commit, like `review`; a timed out create tries to expire the session made under the same idempotency key; tests cover both.
+- [ ] Build it: `/develop checkout reporting and session fixes`
+
 ### 7. Review resolution & refunds · needs a decision
 `needs_review` orders keep their stock "until a person decides to ship or refund", but no screen lets anyone decide. Add that decision, including a refund through Stripe.
 **Done when:** an admin can ship a reviewed order or refund it; a refund goes through Stripe with an idempotency key, returns the stock with a `stock_movements` row, and is confirmed by a webhook event rather than by the button; partial refunds are either supported or clearly refused.
@@ -131,6 +154,11 @@ Unit and DB tests are strong, but nothing drives a real browser through the whol
 No Content Security Policy or security headers are set. Add them without breaking Stripe's redirect, Unsplash images or the dev tools.
 **Done when:** every response carries a CSP plus `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy` and frame protection; checkout, images and admin still work; the policy is tested so a new script source can't slip in unnoticed.
 - [ ] Design it (spec): `/architect security headers & CSP`
+
+### 15. Auth and Stripe best practice review · Beta
+Check the auth setup and the Stripe integration against current best practice, then turn what is worth fixing into fixes or new rows here.
+**Done when:** `src/lib/auth.ts` (rate limits, secret handling, origins, cookies) and the Stripe setup (key permissions, webhook handling, Checkout options) are reviewed; each finding is fixed in its own PR or added to this scope.
+- [ ] Review it: the `better-auth-security-best-practices` and `stripe:stripe-best-practices` skills
 
 ### 9. Sitemap & robots · Alpha · done
 Product pages already emit structured data, but there is no `sitemap.ts` or `robots.ts`, so search engines have to find pages by crawling.
@@ -147,7 +175,7 @@ The admin Categories page is a placeholder, so departments and categories can on
 
 ### 11. Performance baseline · needs a decision · Beta
 Fine at today's 20 products, but `products` has no index on its category or creation date, and search runs `ILIKE '%…%'` across names, descriptions and details. Measure first, then fix what the numbers show.
-**Done when:** Core Web Vitals for home, category, product and search are measured on the deployed site and meet a written target; slow queries found with `EXPLAIN` get indexes through a generated migration; you decide, with numbers, whether search needs real full text or trigram support before the catalogue grows.
+**Done when:** Core Web Vitals for home, category, product and search are measured on the deployed site and meet a written target; slow queries found with `EXPLAIN` get indexes through a generated migration; you decide, with numbers, whether search needs real full text or trigram support before the catalogue grows. Start from the cleanup audit's (#12) list: `/admin/stock`'s reserved count scans every open order (and `needs_review` has no index); no index on `products.category_id` or `products.created_at`; `stock_movements` sorted by `id` but indexed by `created_at`; search runs its facet and result queries one after another; `AddToBag` gets the whole product as client props. A `vercel:performance-optimizer` audit after #12 merges can feed the same list.
 - [ ] Design it (spec): `/architect performance baseline`
 
 ## Deferred
