@@ -26,7 +26,7 @@ Node 22 or 24 (`engines` in `package.json` is `>=22 <25`); CI and Vercel run Nod
 - `npm run db:generate` / `db:push` / `db:studio` — drizzle-kit
 - `npm run db:migrate` — `tsx src/db/migrate.ts`, the only way any environment migrates (CI, every Vercel build, manual runs); never call `drizzle-kit migrate` directly. It holds an advisory lock so only one migration runs at a time, and refuses to connect if `MIGRATE_EXPECT_HOST` is set and the host differs
 - `npm run db:seed` — `tsx src/db/seed.ts`, idempotent catalogue seed
-- `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts`, `tests/checkout.db.test.ts`, `tests/orders.db.test.ts` and `tests/admin.db.test.ts` against `DATABASE_URL`; they create and delete their own users (and a test product), but point it at a dev branch, never production. Vitest aliases `server-only` to an empty module (`tests/support/empty.ts`), so `server-only` modules can be imported in tests, and runs test files one at a time because the DB tests share one database.
+- `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts`, `tests/checkout.db.test.ts`, `tests/orders.db.test.ts`, `tests/admin.db.test.ts` and `tests/migrate.db.test.ts` against `DATABASE_URL`; they create and delete their own users (and a test product), but point it at a dev branch, never production. Vitest aliases `server-only` to an empty module (`tests/support/empty.ts`), so `server-only` modules can be imported in tests, and runs test files one at a time because the DB tests share one database.
 - CI (`.github/workflows/ci.yml`) runs lint, typecheck and unit tests on every PR and push to `main`. Build and DB tests run only when the `DATABASE_URL` repository secret is set (point it at a Neon dev branch); fork PRs never get secrets, so those steps skip.
 - Also on PRs: CodeQL (`.github/workflows/codeql.yml`, `security-extended` queries for TypeScript and the workflows) and Claude review (`.github/workflows/claude-review.yml`, `anthropics/claude-code-action@v1` on the owner's subscription via the `CLAUDE_CODE_OAUTH_TOKEN` secret; skips drafts, forks and Dependabot). On later pushes it re-checks its own unresolved inline findings; ones it judges fixed get a "Rechecked … fixed" reply and are resolved by a scripted workflow step, not by the model. Dependabot (`.github/dependabot.yml`) opens grouped weekly npm and monthly Actions updates; alerts and security updates are on in repo settings.
 - `main` is protected by the "Protect main" repository ruleset, which has no bypass, admins included. There are no direct or force pushes and no branch deletion. Changes land through a squash-merged PR that is up to date with `main`, with these checks green: `Lint, typecheck, test, build`, `Analyze (javascript-typescript)`, `Analyze (actions)` and `review`. Every review thread must be resolved, and no CodeQL high or error alerts may be open. Head branches are deleted on merge.
@@ -41,6 +41,10 @@ The owner uses [Conventional Commits](https://www.conventionalcommits.org/) for 
 - **PR title:** `<type>(<optional scope>): <summary>`, lowercase after the colon, imperative, no trailing period, e.g. `feat(hosting): host on Vercel with a guarded migration wrapper`. Add `!` after the type or scope for a breaking change (`feat(checkout)!: …`). Scopes are areas of the app, such as `cart`, `checkout`, `admin`, `auth`, `catalogue`, `hosting`, `db`.
 - **Commits:** PRs are squash merged, so the PR title becomes the commit on `main`. Commits on a branch should use the same format, but only the title is load bearing.
 - Dependabot's own branches (`dependabot/…`) and titles are exempt; `vercel.json`'s `ignoreCommand` matches its `dependabot/*` prefix.
+
+## Build approach
+
+Tracer Bullet: each fix ships end to end (code, tests and docs) as one PR through the protected `main` flow.
 
 ## Next.js version caveat
 
@@ -75,7 +79,7 @@ then re-apply the hand edits noted at the top of that file (`user.role` NOT NULL
 - **Sign-in/up run in the browser** via `authClient` so requests pass through `/api/auth/*`, where rate limiting (`rate_limit` table, stricter rules on `/sign-in/email` and `/sign-up/email`) and origin checks apply. Calling `auth.api.signInEmail` from server code bypasses both.
 - **`?next=` is untrusted:** always pass it through `safeNext()` in `src/lib/redirects.ts`.
 
-`src/lib/auth.ts` pins `baseURL` and `trustedOrigins` from `BETTER_AUTH_URL`, and throws at import if neither that nor `NEXT_PUBLIC_APP_URL` is set. Without a base URL, Better Auth derives the origin from request headers and builds its trusted-origin list from that, which weakens CSRF and redirect handling.
+`src/lib/auth.ts` pins `baseURL` and `trustedOrigins` from `BETTER_AUTH_URL`, and throws at import if neither that nor `NEXT_PUBLIC_APP_URL` is set. Without a base URL, Better Auth derives the origin from request headers and builds its trusted-origin list from that, which weakens CSRF and redirect handling. The address itself comes from `resolveAppUrl` (`src/lib/app-url.ts`, also used by `src/lib/origin.ts` and `next.config.ts`): an explicit `BETTER_AUTH_URL` or `NEXT_PUBLIC_APP_URL` wins, otherwise on a Vercel preview only the branch address (`VERCEL_BRANCH_URL`). Production never falls back to a `vercel.app` address, and the rule never reads request data.
 
 The Neon HTTP driver does not support interactive transactions. Code that must read-then-write atomically uses `withTransaction` from `src/db/tx.ts` (WebSocket `neon-serverless` driver, one Pool per call); everything else stays on the HTTP client in `src/db/index.ts`.
 
@@ -108,6 +112,7 @@ The Neon HTTP driver does not support interactive transactions. Code that must r
 Follow these when extending the schema or adding queries.
 
 - **Migrations are versioned, not pushed.** `npm run db:generate` writes SQL into `drizzle/`, `npm run db:migrate` applies it, and both the schema change and the generated SQL are committed together. Do not use `db:push` on a schema that already has migrations, and never hand-edit a migration that has been applied — generate a follow-up instead.
+- **Migrations are expand then contract.** Every Vercel build migrates while the old deployment still serves, and instant rollback restores code but never schema. Add a nullable column or a new table first, ship the code that uses it, and drop or rename only in a later PR once no deployed code uses the old shape.
 - **Seeds are idempotent.** `src/db/seed.ts` upserts with `onConflictDoUpdate` on a unique key for every row, so it can be re-run safely. Stock is the exception: it is set only when a product is first inserted, so re-seeding never resets live stock behind the movement log. It imports `./index` and `./schema` *lazily inside the seed function* (relative paths, after `dotenv` has run) because `src/db/index.ts` throws at import time without `DATABASE_URL`, and because the `@/*` alias only resolves inside the Next build.
 - **Money is stored in minor units.** Integer `*_cents` columns, never float or `numeric`. Conversion to display units happens in the mapping layer.
 - **Every stock change is logged.** `stock_movements` is an append-only record (`delta`, `quantity_after`, `reason` ∈ `admin_set`/`admin_adjust`/`reserve`/`release`, `order_id`, `actor_user_id`, `note`) written in the same transaction as the change to `products.stock_quantity`, which stays the source of truth. Any new code that changes stock must insert a movement too. `products_stock_quantity_check` makes negative stock impossible in the database.
@@ -120,6 +125,14 @@ Follow these when extending the schema or adding queries.
 - **Ordering is explicit.** `WHERE slug IN (...)` has no ordering guarantee; `getProductsBySlugs` restores the requested order in JS. Curated homepage rows live as slug arrays in `src/lib/home-content.ts`, not as DB flags.
 - **Category queries carry their own tags.** Category reads in `catalogue.ts` tag `categories` and `category:${slug}` (search and category product lists tag both `products` and `categories`). The admin "refresh catalogue" action (`refreshCatalogue` in `src/app/admin/actions.ts`) invalidates `products` and `categories`, e.g. after editing rows in Drizzle Studio.
 - **`LIKE` patterns are always escaped.** Storefront search and admin lists build text-match patterns only through `toContainsPattern` (`src/lib/like-pattern.ts`), which escapes `%`, `_` and `\`. The storefront query is cut to `MAX_SEARCH_QUERY` (100, `src/lib/search-limits.ts`) before searching, because it becomes part of the search's cache key.
+
+## Hosting
+
+Vercel hosts the store; the runbook is `docs/deployment.md` (environments, variables, migrations, rollback, secret audit, going live).
+
+- **Production** deploys when a PR is squash merged to `main`, on its custom domain, with its own Neon project and its own Stripe sandbox and webhook endpoint. **Previews** deploy per pushed branch and work only on the branch address; the Vercel Neon integration gives each one a Neon branch `preview/<git branch>` in the dev project. No secret is shared between environments.
+- `vercel.json`: functions in `fra1` (next to Neon `aws-eu-central-1`), `buildCommand` is `npm run db:migrate && npm run build` (a failed migration fails the build and the live deployment keeps serving), and `ignoreCommand` skips `dependabot/*` branches. Production sets `MIGRATE_EXPECT_HOST`, so a build can only migrate the production database.
+- `.github/workflows/preview-db-cleanup.yml` deletes a preview's Neon branch when its PR closes or merges, when its Git branch is deleted, and in a daily sweep. It only deletes `preview/*` branches the Vercel integration created, never default or protected ones, and needs the `NEON_API_KEY` secret and `NEON_DEV_PROJECT_ID` variable. The dev project's free plan holds at most 10 branches.
 
 ## Environment
 

@@ -19,7 +19,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | F | Admin products | Existing | existing |
 | G | Admin stock | Existing | existing |
 | H | CI, review & branch protection | Existing | existing |
-| 1 | Hosting & environments | Foundation | in-progress |
+| 1 | Hosting & environments | Foundation | done |
 | 2 | Developer tooling & dependency upkeep | Foundation | planned |
 | 3 | Error pages & monitoring | Foundation | planned |
 | 4 | Missed checkout sweep | Slice 1 | planned |
@@ -59,7 +59,7 @@ Lint, typecheck, unit and DB tests, CodeQL, Claude review, Dependabot, and a pro
 
 ## Foundations
 
-### 1. Hosting & environments · in-progress
+### 1. Hosting & environments · done
 Nothing is deployed yet, and the repo has no deploy config. Decide where the store runs and set up production plus a preview for each PR, each with its own database branch and secrets.
 **Done when:** merging to `main` deploys production; each PR gets a preview on a non production database; migrations run before new code takes traffic; production has its own Stripe sandbox key and webhook endpoint (on the pinned API version), with live keys a documented swap; no secret is shared between environments.
 spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/app-url.ts`, `src/db/migrate.ts`, `vercel.json`, `.github/workflows/preview-db-cleanup.yml`, `docs/deployment.md`
@@ -73,7 +73,7 @@ spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/ap
 - [x] Verify it: `/check verify hosting & environments`
 - [x] Test it: `/test hosting & environments`
 - [x] Review it (fresh model): `/check review hosting & environments`
-- [ ] Document it: `/document hosting & environments`
+- [x] Document it: `/document hosting & environments`
 
 ### 2. Developer tooling & dependency upkeep · needs a decision · Beta
 Small things that slow you down or will bite later: no formatter or commit hooks, `eslint-config-next` (16.5.0) ahead of `next` (16.4.5), 4 moderate dev only advisories through `drizzle-kit`'s old `esbuild`, and a README that is still the create-next-app boilerplate.
