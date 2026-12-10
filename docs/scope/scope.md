@@ -106,13 +106,13 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
 ## Slice 1: A real order can be bought, kept safe and shipped
 
 ### 4. Missed checkout sweep · needs a decision
-`orders_open_expires_idx` exists "for the sweep of open orders whose webhook may have been missed", but no job runs it. If Stripe's `expired` event never arrives, that stock stays held forever.
-**Done when:** a scheduled job finds `pending` and `processing` orders past `expires_at`, asks Stripe for the session's real state, and records payment or releases stock exactly once (through the existing `releaseOrder` guards); each run is logged; running it twice changes nothing.
+`orders_open_expires_idx` exists "for the sweep of open orders whose webhook may have been missed", but no job runs it. If Stripe's `expired` event never arrives, that stock stays held forever. Tracked in issue #11; it must land before the first real deployment (#10).
+**Done when:** a scheduled job finds `pending` and `processing` orders past `expires_at`, asks Stripe for the session's real state, and records payment or releases stock exactly once (through the existing `releaseOrder` guards), even when the webhook arrives at the same time; a session Stripe reports as paid is never released; an order with no session is released once it is 5 minutes old; the job can't be triggered from the public internet; each run is logged; running it twice changes nothing; the "past expiry" note on `/admin/stock` says when the sweep runs instead of promising the units come back on their own.
 - [ ] Design it (spec): `/architect missed checkout sweep`
 
 ### 5. Admin orders & fulfilment · needs a decision
 The admin Orders page is a placeholder, and the order lifecycle stops at `paid`, so there is no way to mark an order shipped. Admins need a list, a detail view and a fulfilment step.
-**Done when:** admins can list and filter orders by status, open one with its items, address and payment reference, and mark a paid order shipped (with an optional tracking reference); the customer's order page shows it; every admin action checks `requireAdmin` first and is covered by `tests/admin-guards.test.ts`.
+**Done when:** admins can list and filter orders by status, open one with its items, address and payment reference, and mark a paid order shipped (with an optional tracking reference); an admin can close a stale open order by hand, using the same per order logic as the missed checkout sweep (issue #11); the customer's order page shows it; every admin action checks `requireAdmin` first and is covered by `tests/admin-guards.test.ts`.
 - [ ] Design it (spec): `/architect admin orders & fulfilment`
 
 ### 6. Purchase smoke test · needs a decision
