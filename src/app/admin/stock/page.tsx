@@ -190,7 +190,8 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
             payment didn&apos;t match the order, or arrived after the order had
             ended. Payment may have been taken, so they stay held until someone
             checks the order in Stripe and either ships or refunds it. The
-            server log lists them under “order needs review”.
+            server log and Sentry list them under the event
+            “order.needs_review”.
           </p>
         )}
 

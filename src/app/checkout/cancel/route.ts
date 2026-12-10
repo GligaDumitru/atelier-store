@@ -17,6 +17,7 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { closeCheckout, findOrderForUser } from "@/lib/checkout";
 import { isOrderId } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 import { requireUser } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
     if (slugs.length > 0) revalidateTag("products", { expire: 0 });
   } catch (error) {
     // The session still expires on its own; the webhook returns the stock.
-    console.error("[checkout] could not close checkout", order.id, error);
+    log.error("checkout.close_failed", { orderId: order.id }, error);
   }
 
   redirect(destination);

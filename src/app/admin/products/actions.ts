@@ -16,6 +16,7 @@ import {
   type FieldErrors,
   type ProductField,
 } from "@/lib/admin-core";
+import { log } from "@/lib/log";
 import { requireAdmin } from "@/lib/session";
 
 export type ProductFormState = {
@@ -54,7 +55,11 @@ export async function createProductAction(
   try {
     result = await createProduct(parsed.value);
   } catch (error) {
-    console.error("[admin] create product failed", error);
+    log.error(
+      "admin.product_create_failed",
+      { slug: parsed.value.slug },
+      error,
+    );
     return { at: Date.now(), message: FAILED, values };
   }
   if (!result.ok) {
@@ -105,7 +110,7 @@ export async function updateProductAction(
   try {
     result = await updateProduct(id, version, parsed.value);
   } catch (error) {
-    console.error("[admin] update product failed", error);
+    log.error("admin.product_update_failed", { productId: id }, error);
     return { at: Date.now(), message: FAILED, values, version };
   }
   if (!result.ok) {

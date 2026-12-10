@@ -13,6 +13,7 @@ import {
   type FieldErrors,
   type StockField,
 } from "@/lib/admin-core";
+import { log } from "@/lib/log";
 import { requireAdmin } from "@/lib/session";
 
 export type StockFormState = {
@@ -79,7 +80,7 @@ export async function changeStockAction(
       note: parsed.value.note,
     });
   } catch (error) {
-    console.error("[admin] stock change failed", error);
+    log.error("admin.stock_change_failed", { productId: id }, error);
     return { at: Date.now(), message: FAILED, values };
   }
 

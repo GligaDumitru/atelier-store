@@ -24,6 +24,7 @@ import {
   type HandledEvent,
   type Transition,
 } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 
 export type EventResult = {
   outcome: "duplicate" | "unknown-order" | Transition["kind"];
@@ -82,11 +83,10 @@ export async function applyCheckoutEvent(
     if (fresh.length === 0) return { outcome: "duplicate", slugs: [] };
 
     if (!isOrderId(orderId)) {
-      console.warn(
-        "[stripe-webhook] event without our order id",
-        event.id,
-        event.type,
-      );
+      log.warn("stripe_webhook.no_order_id", {
+        eventId: event.id,
+        eventType: event.type,
+      });
       return { outcome: "unknown-order", slugs: [] };
     }
 
@@ -102,7 +102,10 @@ export async function applyCheckoutEvent(
       .where(eq(orders.id, orderId))
       .for("update");
     if (!order) {
-      console.warn("[stripe-webhook] no order for event", event.id, orderId);
+      log.warn("stripe_webhook.order_not_found", {
+        eventId: event.id,
+        orderId,
+      });
       return { outcome: "unknown-order", orderId, slugs: [] };
     }
 
@@ -138,11 +141,10 @@ export async function applyCheckoutEvent(
     ) {
       // Checkout always collects an address; none usually means the webhook
       // endpoint runs an API version this code doesn't read.
-      console.warn(
-        "[stripe-webhook] completed session without a shipping address",
-        event.id,
+      log.warn("stripe_webhook.missing_shipping", {
+        eventId: event.id,
         orderId,
-      );
+      });
     }
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
@@ -181,13 +183,13 @@ export async function applyCheckoutEvent(
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        console.error(
-          "[stripe-webhook] order needs review",
+        log.error("order.needs_review", {
           orderId,
-          transition.reason,
-          event.id,
-          session.id,
-        );
+          reason: transition.reason,
+          eventId: event.id,
+          sessionId: session.id,
+          path: "webhook",
+        });
         // Its stock stays held: money may have been taken, so only a person
         // can decide whether to ship or refund. /admin/stock shows it.
         await tx
