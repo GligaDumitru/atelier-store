@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   DATA_COLLECTION,
   describeError,
+  isAbortedRenderError,
   pickFields,
   redactErrorMessage,
   redactUrl,
@@ -203,6 +204,65 @@ describe("scrubEvent", () => {
   it("keeps a real error's digest", () => {
     const event = scrubEvent({ type: undefined, tags: { digest: "2817394" } });
     expect(event?.tags).toEqual({ digest: "2817394" });
+  });
+});
+
+// Next's thrown away render pass rejects pending I/O with this digest; the
+// auth logger must recognise it however deeply Drizzle and Neon wrap it
+// (AC-10: no noise lines for a non failure).
+describe("isAbortedRenderError", () => {
+  const signal = () =>
+    Object.assign(new Error("prerender complete"), {
+      digest: "HANGING_PROMISE_REJECTION",
+    });
+
+  it("recognises the signal itself", () => {
+    expect(isAbortedRenderError(signal())).toBe(true);
+  });
+
+  it("finds the signal through a Drizzle `cause`", () => {
+    expect(
+      isAbortedRenderError(new Error("Failed query", { cause: signal() })),
+    ).toBe(true);
+  });
+
+  it("finds the signal through Neon's `sourceError` inside a Drizzle `cause`", () => {
+    const neon = Object.assign(new Error("Error connecting to database"), {
+      sourceError: signal(),
+    });
+    expect(
+      isAbortedRenderError(new Error("Failed query", { cause: neon })),
+    ).toBe(true);
+  });
+
+  it("is false for an ordinary error chain", () => {
+    const neon = Object.assign(new Error("Error connecting to database"), {
+      sourceError: new Error("connection refused"),
+    });
+    expect(
+      isAbortedRenderError(new Error("Failed query", { cause: neon })),
+    ).toBe(false);
+  });
+
+  it("is false for other Next digests, such as a redirect or not found", () => {
+    expect(
+      isAbortedRenderError({ digest: "NEXT_REDIRECT;replace;/;307;" }),
+    ).toBe(false);
+    expect(
+      isAbortedRenderError({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }),
+    ).toBe(false);
+  });
+
+  it("is false for values that are not objects", () => {
+    expect(isAbortedRenderError(undefined)).toBe(false);
+    expect(isAbortedRenderError(null)).toBe(false);
+    expect(isAbortedRenderError("HANGING_PROMISE_REJECTION")).toBe(false);
+  });
+
+  it("stops on a cause chain that loops back on itself", () => {
+    const loop: { cause?: unknown } = {};
+    loop.cause = loop;
+    expect(isAbortedRenderError(loop)).toBe(false);
   });
 });
 
