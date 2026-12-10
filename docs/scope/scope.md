@@ -21,7 +21,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | H | CI, review & branch protection | Existing | existing |
 | 1 | Hosting & environments | Foundation | done |
 | 2 | Developer tooling & dependency upkeep | Foundation | done |
-| 3 | Error pages & monitoring | Foundation | planned |
+| 3 | Error pages & monitoring | Foundation | in-progress |
 | 4 | Missed checkout sweep | Slice 1 | planned |
 | 5 | Admin orders & fulfilment | Slice 1 | planned |
 | 6 | Purchase smoke test | Slice 1 | planned |
@@ -88,10 +88,20 @@ spec: [0002](../specs/0002-developer-tooling-dependency-upkeep.md) · code in `.
 - [x] Verify it: `/check verify developer tooling` (AC-7 verified by config test; the live grouped Dependabot PR is still to be seen, see Later)
 - [x] Test it: `/test developer tooling` (config tests for AC-1, AC-4, AC-5, AC-11, AC-12 added to `tests/tooling-config.test.ts`; AC-2, AC-9, AC-10 stay manual)
 
-### 3. Error pages & monitoring · needs a decision
+### 3. Error pages & monitoring · in-progress
 There is no `error.tsx`, `global-error.tsx` or `not-found.tsx`, so failures show framework defaults. 27 `console` calls are the only signal, and an order flagged `needs_review` only reaches the logs.
 **Done when:** branded error and not found pages render; server and browser errors reach an error monitoring service with release info; a webhook failure or a `needs_review` order alerts a person; logs carry an order id and never a secret or card detail.
-- [ ] Design it (spec): `/architect error pages & monitoring`
+spec: [0003](../specs/0003-error-pages-monitoring/index.md)
+- [x] Design it (spec): `/architect error pages & monitoring`
+- [ ] Build it: `/develop error pages & monitoring`
+  - [x] Owner step: free Sentry account, project, token and Vercel variables (AC-4, AC-5, AC-6)
+  - [ ] PR A: Sentry SDK, tunnel and source maps, scrubber, and the not found, error and global error pages (AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-9, AC-11, AC-12)
+  - [ ] PR B: allowlist logger, every `console` call moved to it, guard test (AC-10, AC-11)
+  - [ ] Free plan gate, then PR C: `needs_review` and webhook failure alerts, alert rules, uptime monitor, runbook section (AC-7, AC-8, AC-9, AC-13, AC-14)
+- [ ] Verify it: `/check verify error pages & monitoring`
+- [ ] Test it: `/test error pages & monitoring`
+- [x] Review it (fresh model): `/check review error pages & monitoring`
+- [ ] Document it: `/document error pages & monitoring`
 
 ## Slice 1: A real order can be bought, kept safe and shipped
 

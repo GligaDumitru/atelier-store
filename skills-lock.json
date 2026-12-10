@@ -96,6 +96,13 @@
       "source": "jsmastery-pro/skills",
       "sourceType": "github"
     },
+    "sentry-nextjs-sdk": {
+      "commit": "9f54eb021916a7cff2c04a9f4e4c1f9439f3202c",
+      "computedHash": "4f5bf5edc6cace4d6be168b04fc97f55f9c8325615322bb1f4668b8bfb13e156",
+      "skillPath": "skills/sentry-nextjs-sdk/SKILL.md",
+      "source": "getsentry/sentry-agent-skills",
+      "sourceType": "github"
+    },
     "sync": {
       "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
       "computedHash": "5a88ad828e9845a79162c7b7c05222ac530dd1ca862a4a4e16092a40bdb4f59c",
