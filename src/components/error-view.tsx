@@ -1,12 +1,20 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
+import { useEffect } from "react";
 
 /**
  * The branded body of `error.tsx` and `global-error.tsx` (spec 0003, AC-2 and
  * AC-3). It never shows the error's message or stack, only Next's digest as a
- * reference code, and it reports nothing itself: server errors reach Sentry
- * through `onRequestError` and browser errors through the browser SDK.
+ * reference code.
+ *
+ * It reports browser errors itself. An error caught by these boundaries never
+ * reaches the browser SDK's global handlers: in production Next's
+ * `onCaughtError` only passes it to `console.error`. A server error arrives
+ * with a digest and `onRequestError` already reported it, so only errors
+ * without one are sent, which keeps one event per error. With reporting off
+ * (local dev, no DSN) there is no Sentry client and this sends nothing.
  *
  * It sits inside client error boundaries, so it can't render the server
  * `SiteHeader`; a plain wordmark links home instead.
@@ -22,6 +30,10 @@ export function ErrorView({
     error instanceof Error && "digest" in error && error.digest
       ? String(error.digest)
       : undefined;
+
+  useEffect(() => {
+    if (!digest) Sentry.captureException(error);
+  }, [error, digest]);
 
   return (
     <>

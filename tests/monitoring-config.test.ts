@@ -93,9 +93,36 @@ describe("branded pages", () => {
     },
   );
 
-  it("error boundaries never render the error message or report it", () => {
+  it("error boundaries never render the error message or stack", () => {
     const view = readFileSync("src/components/error-view.tsx", "utf8");
-    expect(view).not.toMatch(/error\.message|error\.stack|@sentry/);
+    expect(view).not.toMatch(/error\.message|error\.stack/);
     expect(view).toContain("retry()");
+  });
+
+  // Next's production onCaughtError only console.errors what error.tsx and
+  // global-error.tsx catch, so the browser SDK never sees it. The view reports
+  // browser errors itself, and skips server ones (they carry a digest and
+  // onRequestError already sent them).
+  it("error boundaries report browser errors, not server ones", () => {
+    const view = readFileSync("src/components/error-view.tsx", "utf8");
+    expect(view).toMatch(/if \(!digest\) Sentry\.captureException\(error\)/);
+  });
+
+  it("error and global error pages both render the reporting view", () => {
+    for (const file of ["error.tsx", "global-error.tsx"]) {
+      expect(readFileSync(`src/app/${file}`, "utf8")).toMatch(
+        /<ErrorView error=\{error\} retry=\{retry\} \/>/,
+      );
+    }
+  });
+
+  it("Next still swallows caught errors in production (if this fails, recheck the reporting above)", () => {
+    const callbacks = readFileSync(
+      "node_modules/next/dist/client/react-client-callbacks/error-boundary-callbacks.js",
+      "utf8",
+    );
+    expect(callbacks).toMatch(
+      /\} else \{\s*devToolErrorMod\.originConsoleError\(thrownValue\);\s*\}/,
+    );
   });
 });
