@@ -154,17 +154,21 @@ jobs:
           # Every preview branch whose Git branch no longer exists.
           sweep() {
             local default git_branches rows row name git_branch failed=0
+            # List Neon before Git. A preview exists only after its Git
+            # branch was pushed, so a Git list read later always includes
+            # it. The other order would see a branch pushed mid run as gone.
+            # A Git branch deleted mid run is only kept until the next sweep.
+            rows="$(deletable_branches "")" || return 1
+            if [ -z "$rows" ]; then
+              echo "No preview branches in the dev project."
+              return 0
+            fi
             default="$(gh api "repos/${REPO}" --jq .default_branch)" || return 1
             git_branches="$(gh api --paginate "repos/${REPO}/branches?per_page=100" --jq '.[].name')" || return 1
             # An empty or partial list would make every preview look orphaned.
             if ! grep -Fxq -- "$default" <<<"$git_branches"; then
               echo "::error::The Git branch list from GitHub is missing '${default}'; refusing to sweep."
               return 1
-            fi
-            rows="$(deletable_branches "")" || return 1
-            if [ -z "$rows" ]; then
-              echo "No preview branches in the dev project."
-              return 0
             fi
             while IFS= read -r row; do
               name="$(jq -r .name <<<"$row")"

@@ -72,7 +72,7 @@ spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/ap
   - [x] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
 - [x] Verify it: `/check verify hosting & environments`
 - [x] Test it: `/test hosting & environments`
-- [ ] Review it (fresh model): `/check review hosting & environments`
+- [x] Review it (fresh model): `/check review hosting & environments`
 - [ ] Document it: `/document hosting & environments`
 
 ### 2. Developer tooling & dependency upkeep · needs a decision · Beta

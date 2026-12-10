@@ -69,12 +69,18 @@ process.stdout.write(String(code));
 `;
 
 // Fake gh: the repo's default branch and its branch list, from env.
+// FAKE_GIT_BRANCHES_AFTER_NEON lists Git branches pushed while the script
+// runs: GitHub reports them only once Neon's branches have been listed.
+// It knows that from FAKE_LOG, so it relies on the fake curl above logging a
+// Neon list as "GET /branches". If that line changes, the mid run test fails.
 const fakeGh = `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+const neonListed = fs.readFileSync(process.env.FAKE_LOG, "utf8").includes("GET /branches");
 fs.appendFileSync(process.env.FAKE_LOG, "gh " + args.join(" ") + "\\n");
 if (args.some((a) => a.includes("/branches"))) {
   process.stdout.write(process.env.FAKE_GIT_BRANCHES || "");
+  if (neonListed) process.stdout.write(process.env.FAKE_GIT_BRANCHES_AFTER_NEON || "");
 } else {
   process.stdout.write((process.env.FAKE_DEFAULT_BRANCH || "main") + "\\n");
 }
@@ -126,6 +132,7 @@ type RunOptions = {
   pages?: Branch[][];
   deleteStatus?: Record<string, number>;
   gitBranches?: string[];
+  gitBranchesAfterNeon?: string[];
   defaultBranch?: string;
   apiKey?: string;
 };
@@ -152,6 +159,7 @@ function run(options: RunOptions) {
       FAKE_STATE: join(dir, "state.json"),
       FAKE_LOG: join(dir, "log"),
       FAKE_GIT_BRANCHES: (options.gitBranches ?? ["main"]).join("\n") + "\n",
+      FAKE_GIT_BRANCHES_AFTER_NEON: (options.gitBranchesAfterNeon ?? []).map((b) => `${b}\n`).join(""),
       FAKE_DEFAULT_BRANCH: options.defaultBranch ?? "main",
     },
   });
@@ -318,6 +326,20 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
     expect(result.deleted).toEqual(["br-a", "br-b"]);
   });
 
+  it("keeps a preview created while the sweep runs, because Neon is listed before Git (covers: AC-9)", () => {
+    // feat/new is pushed and gets its preview during the run: Neon already
+    // has preview/feat/new, and GitHub lists feat/new from then on.
+    const result = run({
+      event: "schedule",
+      gitBranchesAfterNeon: ["feat/new"],
+      pages: [[branch("br-new", "preview/feat/new")]],
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.deleted).toEqual([]);
+    expect(result.output).toContain("Keeping 'preview/feat/new': Git branch 'feat/new' still exists.");
+  });
+
   it("refuses to sweep when GitHub's branch list is missing the default branch", () => {
     const result = run({
       event: "schedule",
@@ -334,6 +356,8 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
     const result = run({ event: "schedule", pages: [[]] });
 
     expect(result.status).toBe(0);
+    // Neon is listed first, so with nothing to delete GitHub is never asked.
+    expect(result.calls.filter((c) => c.startsWith("gh "))).toEqual([]);
     expect(result.output).toContain("No preview branches in the dev project.");
   });
 });

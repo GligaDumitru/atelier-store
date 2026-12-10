@@ -131,6 +131,8 @@ The bypass secret is in Vercel → Settings → Deployment Protection. The previ
 
 `.github/workflows/preview-db-cleanup.yml` deletes `preview/<branch>` when the PR closes or merges, or when the Git branch is deleted. A daily sweep (03:17 UTC) deletes any `preview/*` branch whose Git branch is gone. You can run the sweep yourself from Actions → Preview DB cleanup → Run workflow. Without `NEON_API_KEY` it skips with a warning and deletes nothing.
 
+Closing a PR without merging deletes its preview database too, even when the Git branch stays. If you reopen the PR or push again, the preview starts over on a fresh copy of dev `main`, so any test data from before (accounts, orders) is gone. This is deliberate: preview data is disposable, and the free plan's 10 branch limit needs the slot back.
+
 ### Rollback
 
 Vercel → Deployments → pick the last good production deployment → **Instant Rollback**. It switches code only. The schema stays where it is, which is safe as long as every migration followed expand then contract. To undo a schema change, write a new migration and ship it; never edit an applied one.
