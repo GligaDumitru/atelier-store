@@ -7,16 +7,41 @@
 //    anything else is acknowledged (200) and ignored.
 // 3. Handled events are applied idempotently (see checkout-webhook.ts).
 //    A failure returns 500 so Stripe retries the event.
+// 4. Every 500 reports `stripe_webhook.failed` and every 400
+//    `stripe_webhook.bad_signature`; an order flagged for review reports
+//    `order.needs_review` once its transaction has committed. Each of these
+//    waits for the report to send before returning (spec 0003, AC-7, AC-8).
 
 import { revalidateTag } from "next/cache";
 import Stripe from "stripe";
-import { isHandledEvent, type HandledEvent } from "@/lib/checkout-core";
+import {
+  isHandledEvent,
+  isOrderId,
+  type HandledEvent,
+} from "@/lib/checkout-core";
 import { applyCheckoutEvent } from "@/lib/checkout-webhook";
 import { log } from "@/lib/log";
 import { getStripe } from "@/lib/stripe";
 
 const json = (status: number, body: Record<string, unknown>) =>
   Response.json(body, { status });
+
+/** Waits for queued reports, so Vercel doesn't freeze the function first. */
+const reply = async (status: number, body: Record<string, unknown>) => {
+  await log.flush(FLUSH_MS);
+  return json(status, body);
+};
+const FLUSH_MS = 2000;
+
+/** The order a verified event names, if it carries a valid one. */
+const orderIdOf = (event: Stripe.Event): string | undefined => {
+  const metadata = (event.data.object as { metadata?: unknown }).metadata;
+  const id =
+    metadata && typeof metadata === "object"
+      ? (metadata as Record<string, unknown>).order_id
+      : undefined;
+  return typeof id === "string" && isOrderId(id) ? id : undefined;
+};
 
 export async function POST(request: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -27,11 +52,14 @@ export async function POST(request: Request) {
       undefined,
       { fingerprint: ["unverified"] },
     );
-    return json(500, { error: "not configured" });
+    return reply(500, { error: "not configured" });
   }
 
   const signature = request.headers.get("stripe-signature");
-  if (!signature) return json(400, { error: "missing signature" });
+  if (!signature) {
+    log.warn("stripe_webhook.bad_signature", { reason: "missing" });
+    return reply(400, { error: "missing signature" });
+  }
 
   let stripe: Stripe;
   try {
@@ -43,7 +71,7 @@ export async function POST(request: Request) {
       error,
       { fingerprint: ["unverified"] },
     );
-    return json(500, { error: "not configured" });
+    return reply(500, { error: "not configured" });
   }
 
   // Verify the exact bytes Stripe signed: never re-serialised JSON.
@@ -53,12 +81,13 @@ export async function POST(request: Request) {
     event = stripe.webhooks.constructEvent(payload, signature, secret);
   } catch (error) {
     if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
-      return json(400, { error: "invalid signature" });
+      log.warn("stripe_webhook.bad_signature", { reason: "invalid" });
+      return reply(400, { error: "invalid signature" });
     }
     log.error("stripe_webhook.failed", { reason: "verify_failed" }, error, {
       fingerprint: ["unverified"],
     });
-    return json(500, { error: "verification failed" });
+    return reply(500, { error: "verification failed" });
   }
 
   if (!isHandledEvent(event.type))
@@ -71,14 +100,37 @@ export async function POST(request: Request) {
     for (const slug of result.slugs)
       revalidateTag(`product:${slug}`, { expire: 0 });
     if (result.slugs.length > 0) revalidateTag("products", { expire: 0 });
-    return json(200, { received: true, outcome: result.outcome });
+
+    const body = { received: true, outcome: result.outcome };
+    if (result.review && result.orderId) {
+      log.error(
+        "order.needs_review",
+        {
+          orderId: result.orderId,
+          reason: result.review.reason,
+          userId: result.review.userId,
+          eventId: event.id,
+          sessionId: result.review.sessionId,
+          path: "webhook",
+        },
+        undefined,
+        { fingerprint: [result.orderId] },
+      );
+      return reply(200, body);
+    }
+    return json(200, body);
   } catch (error) {
     log.error(
       "stripe_webhook.failed",
-      { reason: "apply_failed", eventId: event.id, eventType: event.type },
+      {
+        reason: "apply_failed",
+        eventId: event.id,
+        eventType: event.type,
+        orderId: orderIdOf(event),
+      },
       error,
       { fingerprint: [event.type] },
     );
-    return json(500, { error: "processing failed" });
+    return reply(500, { error: "processing failed" });
   }
 }

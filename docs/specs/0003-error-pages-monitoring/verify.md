@@ -61,7 +61,32 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 - [x] `event` tag: equals the first argument of the `log.warn` / `log.error` call (check `stripe_webhook.no_order_id` above) → AC-10
 - [x] fields: only allowlisted keys reach the line and the extras; an error appears only as `{ name, message, stack }` (plus a Stripe error's `type`, `code`, `requestId`) → AC-10, AC-11 (the field part was seen on the preview; the error part was accepted on `tests/log.test.ts`, since no safe input makes the preview log a real error)
 
+## PR C: alerts, uptime and the runbook
+
+Run the webhook steps on the PR's preview, forwarding with `stripe listen` as in `docs/deployment.md` (Webhooks on a preview). Each flagged order needs a `pending` order that still holds stock: start a checkout on the preview, leave the Stripe page unpaid, then send `stripe trigger checkout.session.completed --override checkout_session:client_reference_id=<order id>` (the trigger's amount differs, so the order is flagged).
+
+### UI / manual
+- [ ] Flag two different pending orders through the webhook → Vercel logs show one `{"level":"error","event":"order.needs_review",…,"path":"webhook"}` line per order, written after the webhook's 200; Sentry shows **two** issues titled `order.needs_review`, one per order, both `environment: preview` → AC-8
+- [ ] Send the same Stripe event again (Stripe CLI `events resend <evt>`) → 200 `duplicate`, no new log line and no new Sentry event → AC-8
+- [ ] `curl -X POST <preview>/api/stripe/webhook` with the bypass cookie and no `stripe-signature` → 400; Sentry gets one `warning` titled `stripe_webhook.bad_signature` with `reason: missing`, and no email arrives → AC-7, AC-9
+- [ ] No email arrives for any of the preview events above (every rule is filtered to production) → AC-9
+- [ ] In Sentry, each of rules (a), (b) and (c) shows `environment: production`, the right `event` tag filter and an email action; its "Send Test Notification" email arrives → AC-7, AC-8, AC-9
+- [ ] Sentry's default "Send a notification for high priority issues" rule is removed or filtered to production → AC-9
+- [ ] The uptime monitor checks `https://atelier-store.gligadumitru.com/` every 5 minutes for `production`, and its downtime alert emails you; **Settings → Subscription** shows it stays after the trial → AC-13
+- [ ] `docs/deployment.md` has the Monitoring section (setup, variables, the three rules, uptime, IP setting, reference code search) and `.env.example` has `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` placeholders → AC-14
+
+### Commands
+- [ ] `npm run test -- tests/stripe-webhook.test.ts tests/log-fingerprints.test.ts tests/checkout-routes.test.ts tests/log.test.ts` → pass (every 500 reports `stripe_webhook.failed`, both 400s warn, review reported after apply with a flush, fingerprints pinned) → AC-7, AC-8
+- [ ] `RUN_DB_TESTS=1 npm run test -- tests/checkout.db.test.ts` against a dev branch → pass (one report per stored flag from `/checkout/complete` and the cancel path, none when the guarded update matched nothing, none from inside the webhook's transaction) → AC-8
+
+### Value sourcing
+- [ ] `reason`: the webhook line carries `planTransition`'s reason (for example `session does not match order`); a `/checkout/complete` flag carries `completed session does not match order` → AC-8
+- [ ] `path`: `webhook` from the webhook; `checkout_complete` and `checkout_cancel` from the two shopper routes (DB tests) → AC-8
+- [ ] `userId`: equals the flagged order's `user_id` in the database, never the signed in shopper read inside the logger → AC-8, AC-11
+- [ ] fingerprint: two orders give two `order.needs_review` issues; `stripe_webhook.failed` groups by event type, or `unverified` before the event is verified → AC-7, AC-8
+- [ ] `orderId` on `stripe_webhook.failed`: present when the failing event's `metadata.order_id` is a valid order id, absent otherwise (route tests) → AC-7
+
 ## Acceptance-criteria coverage
 - AC-1: not found steps · AC-2: error page and retry steps · AC-3: root layout throw · AC-4: digest search and release · AC-5: tunnel, maps not served, no replay or tracing · AC-6: local dev, missing DSN, missing token · AC-9: environment `preview` · AC-11: event JSON check and unit tests · AC-12: no events for `notFound()` and redirect
 - AC-10: PR B logger steps, grep and guard test · AC-11: PR B event JSON check and redaction tests
-- AC-7, AC-8, AC-13, AC-14: PR C, steps added when it lands
+- AC-7: bad signature warning, rule (b) test email, route tests · AC-8: two flagged orders, resend, DB tests, value steps · AC-9: no preview emails, every rule filtered to production · AC-13: uptime monitor and subscription check · AC-14: runbook section and `.env.example` placeholders

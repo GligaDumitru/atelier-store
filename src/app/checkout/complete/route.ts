@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     try {
       const session = await getStripe().checkout.sessions.retrieve(sessionId);
       if (session.status === "complete") {
-        await recordCompletedSession(order, session);
+        await recordCompletedSession(order, session, "checkout_complete");
         complete = true;
       }
     } catch (error) {
