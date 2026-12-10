@@ -2,8 +2,8 @@
 //
 // The cart is one httpOnly cookie holding slugs, sizes and quantities only
 // (see cart-core.ts). There is no cart table: that keeps guests, sign-in and
-// abandoned carts free of extra machinery. When checkout arrives the cart can
-// move into the database without changing the actions or the UI.
+// abandoned carts free of extra machinery. Checkout reads the same cookie and
+// reserves stock in its own order rows.
 
 import "server-only";
 import { asc, inArray } from "drizzle-orm";
@@ -30,8 +30,14 @@ const PURCHASED_COOKIE = "cart_purchased";
 const PURCHASED_REMEMBERED = 10;
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
-/** Secure cookies whenever the site is served over https. */
-const secure = configuredAppUrl()?.startsWith("https://") ?? false;
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  sameSite: "lax",
+  /** Secure cookies whenever the site is served over https. */
+  secure: configuredAppUrl()?.startsWith("https://") ?? false,
+  path: "/",
+  maxAge: THIRTY_DAYS,
+} as const;
 
 export async function readCartCookie(): Promise<Cart> {
   return parseCart((await cookies()).get(CART_COOKIE)?.value);
@@ -44,13 +50,7 @@ export async function writeCartCookie(cart: Cart): Promise<void> {
     store.delete(CART_COOKIE);
     return;
   }
-  store.set(CART_COOKIE, serializeCart(cart), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    path: "/",
-    maxAge: THIRTY_DAYS,
-  });
+  store.set(CART_COOKIE, serializeCart(cart), COOKIE_OPTIONS);
 }
 
 /**
@@ -97,16 +97,19 @@ export async function getCartProducts(
   );
 }
 
+/** The cookie's cart checked against fresh stock and prices. */
+async function readReconciledCart(): Promise<CartView> {
+  const cart = await readCartCookie();
+  const products = await getCartProducts(cart.lines.map((line) => line.slug));
+  return reconcile(cart, products);
+}
+
 /**
  * The cart checked against current stock and prices. Read-only: rendering
  * cannot set cookies, so the reconciled cart is what the next action saves.
  * Cached per request, so the page and anything else share one DB read.
  */
-export const getCart = cache(async (): Promise<CartView> => {
-  const cart = await readCartCookie();
-  const products = await getCartProducts(cart.lines.map((line) => line.slug));
-  return reconcile(cart, products);
-});
+export const getCart = cache(readReconciledCart);
 
 /**
  * Units in the bag, from the cookie alone: cheap enough for the header on
@@ -124,11 +127,7 @@ export const getCartCount = cache(async (): Promise<number> =>
  * Only callable from server actions and route handlers.
  */
 export async function saveReconciledCart(): Promise<CartView> {
-  const cart = await readCartCookie();
-  const view = reconcile(
-    cart,
-    await getCartProducts(cart.lines.map((line) => line.slug)),
-  );
+  const view = await readReconciledCart();
   await writeCartCookie(view.cart);
   return view;
 }
@@ -151,12 +150,6 @@ export async function removePurchasedFromCart(
   store.set(
     PURCHASED_COOKIE,
     [orderId, ...done].slice(0, PURCHASED_REMEMBERED).join(","),
-    {
-      httpOnly: true,
-      sameSite: "lax",
-      secure,
-      path: "/",
-      maxAge: THIRTY_DAYS,
-    },
+    COOKIE_OPTIONS,
   );
 }
