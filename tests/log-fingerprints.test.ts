@@ -32,12 +32,22 @@ function calls(source: string, event: string): string[] {
 
 describe("order.needs_review", () => {
   it.each([
-    ["src/lib/checkout-webhook.ts", "fingerprint: [orderId]"],
+    ["src/app/api/stripe/webhook/route.ts", "fingerprint: [result.orderId]"],
     ["src/lib/checkout.ts", "fingerprint: [order.id]"],
   ])("%s groups each flagged order on its own", (path, fingerprint) => {
     const found = calls(read(path), "order.needs_review");
     expect(found.length).toBeGreaterThan(0);
     for (const call of found) expect(call).toContain(fingerprint);
+  });
+});
+
+describe("order.needs_review after commit", () => {
+  it("is never reported from inside the webhook's transaction", () => {
+    // applyCheckoutEvent returns the details; the route reports them once
+    // the transaction has committed (spec 0003, AC-8).
+    expect(
+      calls(read("src/lib/checkout-webhook.ts"), "order.needs_review"),
+    ).toEqual([]);
   });
 });
 

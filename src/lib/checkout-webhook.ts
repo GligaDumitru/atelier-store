@@ -31,6 +31,12 @@ export type EventResult = {
   orderId?: string;
   /** Products restocked, for cache invalidation. */
   slugs: string[];
+  /**
+   * Set when this event moved the order to `needs_review`. The caller reports
+   * it after the transaction has committed, so an alert always matches a
+   * stored status (spec 0003, AC-8).
+   */
+  review?: { reason: string; userId: string; sessionId: string };
 };
 
 type ShippingDetails = NonNullable<
@@ -93,6 +99,7 @@ export async function applyCheckoutEvent(
     const [order] = await tx
       .select({
         id: orders.id,
+        userId: orders.userId,
         status: orders.status,
         totalCents: orders.totalCents,
         currency: orders.currency,
@@ -183,18 +190,6 @@ export async function applyCheckoutEvent(
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        log.error(
-          "order.needs_review",
-          {
-            orderId,
-            reason: transition.reason,
-            eventId: event.id,
-            sessionId: session.id,
-            path: "webhook",
-          },
-          undefined,
-          { fingerprint: [orderId] },
-        );
         // Its stock stays held: money may have been taken, so only a person
         // can decide whether to ship or refund. /admin/stock shows it.
         await tx
@@ -207,7 +202,16 @@ export async function applyCheckoutEvent(
                 { status: "needs_review", updatedAt: now },
           )
           .where(eq(orders.id, orderId));
-        return { outcome: "review", orderId, slugs: [] };
+        return {
+          outcome: "review",
+          orderId,
+          slugs: [],
+          review: {
+            reason: transition.reason,
+            userId: order.userId,
+            sessionId: session.id,
+          },
+        };
 
       case "release":
         return {
