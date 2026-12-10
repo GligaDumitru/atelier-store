@@ -66,9 +66,10 @@ describe("Sentry init", () => {
     },
   );
 
-  it("the browser SDK has no replay and drops tracing", () => {
+  it("the browser SDK has no replay and drops tracing and sessions", () => {
     expect(client).not.toMatch(/replayIntegration|replaysSessionSampleRate/);
     expect(client).toContain('integration.name !== "BrowserTracing"');
+    expect(client).toContain('integration.name !== "BrowserSession"');
   });
 
   it("the server SDK loads only on Node", () => {
