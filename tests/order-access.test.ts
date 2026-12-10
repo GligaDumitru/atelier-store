@@ -20,7 +20,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/session", () => ({
   requireUser: async (next: string) => {
-    if (!mocks.user) throw new Redirect(`/sign-in?next=${encodeURIComponent(next)}`);
+    if (!mocks.user)
+      throw new Redirect(`/sign-in?next=${encodeURIComponent(next)}`);
     return mocks.user;
   },
 }));

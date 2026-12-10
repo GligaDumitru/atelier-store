@@ -11,7 +11,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { auth, type Role, roles } from "@/lib/auth";
+import { auth, roles, type Role } from "@/lib/auth";
 import { signInHref } from "@/lib/redirects";
 
 /** What the UI may know about the signed-in user. Never the raw session. */

@@ -259,9 +259,7 @@ async function seed() {
   const categoryIds = new Map<string, number>();
 
   for (const category of categorySeed) {
-    const parentId = category.parent
-      ? categoryIds.get(category.parent)
-      : null;
+    const parentId = category.parent ? categoryIds.get(category.parent) : null;
 
     if (category.parent && parentId === undefined) {
       throw new Error(

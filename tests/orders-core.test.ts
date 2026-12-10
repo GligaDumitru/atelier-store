@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { orderStatuses } from "@/db/schema";
-import { addressLines, orderNumber, orderProgress, parseOrderPage, takePage } from "@/lib/orders-core";
+import {
+  addressLines,
+  orderNumber,
+  orderProgress,
+  parseOrderPage,
+  takePage,
+} from "@/lib/orders-core";
 
 describe("parseOrderPage", () => {
   it.each([
@@ -13,12 +19,21 @@ describe("parseOrderPage", () => {
     expect(parseOrderPage(value)).toBe(page);
   });
 
-  it.each(["", "0", "-1", "1.5", "2abc", " 2", "02", "1e3", "1001", "9999999", "NaN"])(
-    "falls back to page 1 for %j",
-    (value) => {
-      expect(parseOrderPage(value)).toBe(1);
-    },
-  );
+  it.each([
+    "",
+    "0",
+    "-1",
+    "1.5",
+    "2abc",
+    " 2",
+    "02",
+    "1e3",
+    "1001",
+    "9999999",
+    "NaN",
+  ])("falls back to page 1 for %j", (value) => {
+    expect(parseOrderPage(value)).toBe(1);
+  });
 });
 
 describe("takePage", () => {
@@ -31,7 +46,9 @@ describe("takePage", () => {
 
 describe("orderNumber", () => {
   it("shows the first eight characters, upper case", () => {
-    expect(orderNumber("3f2a9c1e-0000-4000-8000-000000000000")).toBe("3F2A9C1E");
+    expect(orderNumber("3f2a9c1e-0000-4000-8000-000000000000")).toBe(
+      "3F2A9C1E",
+    );
   });
 });
 
@@ -80,10 +97,13 @@ describe("orderProgress", () => {
     ["expired", ["done", "upcoming", "upcoming"], "Checkout expired"],
     ["cancelled", ["done", "upcoming", "upcoming"], "Checkout cancelled"],
     ["needs_review", ["done", "done", "upcoming"], "Under review"],
-  ] as const)("shows %s as an outcome with no step in progress", (status, expected, outcome) => {
-    expect(states(status)).toEqual(expected);
-    expect(orderProgress(status).outcome).toBe(outcome);
-  });
+  ] as const)(
+    "shows %s as an outcome with no step in progress",
+    (status, expected, outcome) => {
+      expect(states(status)).toEqual(expected);
+      expect(orderProgress(status).outcome).toBe(outcome);
+    },
+  );
 
   it("covers every status with exactly one current step or an outcome", () => {
     for (const status of orderStatuses) {

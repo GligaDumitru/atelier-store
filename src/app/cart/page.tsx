@@ -85,7 +85,10 @@ async function CartContents({
                   </Link>
 
                   <div className="flex flex-col gap-1 text-sm">
-                    <Link href={`/products/${line.slug}`} className="font-medium hover:text-muted">
+                    <Link
+                      href={`/products/${line.slug}`}
+                      className="font-medium hover:text-muted"
+                    >
                       {line.name}
                     </Link>
                     {line.size && (
@@ -99,7 +102,11 @@ async function CartContents({
                         lineKey={line.key}
                         // Two sizes of one product are separate lines, so
                         // the size goes into every control's accessible name.
-                        name={line.size ? `${line.name}, size ${line.size}` : line.name}
+                        name={
+                          line.size
+                            ? `${line.name}, size ${line.size}`
+                            : line.name
+                        }
                         quantity={line.quantity}
                         maxQuantity={line.maxQuantity}
                       />

@@ -8,11 +8,8 @@
 // Other lines keep their quantities: a product that is sold out *right now*
 // is hidden on /cart but not deleted, so it comes back on restock. Lines whose
 // product was deleted or whose size is gone are pruned (see prepareForChange).
-
+import { getCartProducts, readCartCookie, writeCartCookie } from "@/lib/cart";
 import {
-  type Cart,
-  type CartProduct,
-  type CartResult,
   applyAdd,
   applyRemove,
   applySetQuantity,
@@ -21,8 +18,10 @@ import {
   MAX_SIZE_LENGTH,
   MAX_SLUG_LENGTH,
   prepareForChange,
+  type Cart,
+  type CartProduct,
+  type CartResult,
 } from "@/lib/cart-core";
-import { getCartProducts, readCartCookie, writeCartCookie } from "@/lib/cart";
 import type { CartActionState } from "@/lib/cart-state";
 
 const UNAVAILABLE = "Something went wrong. Try again.";
@@ -32,7 +31,11 @@ const UNAVAILABLE = "Something went wrong. Try again.";
  * cart-core, so every line the cookie can hold can also be changed or
  * removed through these forms.
  */
-const field = (formData: FormData, name: string, max: number): string | null => {
+const field = (
+  formData: FormData,
+  name: string,
+  max: number,
+): string | null => {
   const value = formData.get(name);
   return typeof value === "string" && value.length <= max ? value : null;
 };
@@ -77,7 +80,11 @@ async function save(result: CartResult): Promise<CartActionState> {
   return toState(result.cart, result.ok, result.message);
 }
 
-const toState = (cart: Cart, ok: boolean, message: string): CartActionState => ({
+const toState = (
+  cart: Cart,
+  ok: boolean,
+  message: string,
+): CartActionState => ({
   ok,
   message,
   count: itemCount(cart),

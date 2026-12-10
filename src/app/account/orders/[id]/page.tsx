@@ -7,7 +7,7 @@ import { OrderStatusRefresh } from "@/components/order-status-refresh";
 import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { formatPrice } from "@/lib/catalogue";
 import { requireOwnOrder } from "@/lib/order-access";
-import { type OrderLine, orderStatusCopy } from "@/lib/orders";
+import { orderStatusCopy, type OrderLine } from "@/lib/orders";
 import { addressLines, orderNumber, orderProgress } from "@/lib/orders-core";
 
 export const metadata: Metadata = {
@@ -26,7 +26,10 @@ function Progress({ status }: { status: Parameters<typeof orderProgress>[0] }) {
   const { steps, outcome } = orderProgress(status);
 
   return (
-    <ol className="grid gap-2 text-xs sm:grid-cols-3" aria-label="Order progress">
+    <ol
+      className="grid gap-2 text-xs sm:grid-cols-3"
+      aria-label="Order progress"
+    >
       {steps.map((step) => (
         <li
           key={step.label}
@@ -36,7 +39,11 @@ function Progress({ status }: { status: Parameters<typeof orderProgress>[0] }) {
           } ${step.state === "current" ? "font-medium" : ""}`}
         >
           <span className="sr-only">
-            {step.state === "done" ? "Completed: " : step.state === "current" ? "In progress: " : "Not reached: "}
+            {step.state === "done"
+              ? "Completed: "
+              : step.state === "current"
+                ? "In progress: "
+                : "Not reached: "}
           </span>
           {step.label}
         </li>
@@ -53,7 +60,10 @@ function Progress({ status }: { status: Parameters<typeof orderProgress>[0] }) {
 
 function LineItem({ line }: { line: OrderLine }) {
   const name = line.productSlug ? (
-    <Link href={`/products/${line.productSlug}`} className="font-medium hover:text-muted">
+    <Link
+      href={`/products/${line.productSlug}`}
+      className="font-medium hover:text-muted"
+    >
       {line.name}
     </Link>
   ) : (
@@ -76,12 +86,16 @@ function LineItem({ line }: { line: OrderLine }) {
       </div>
       <div className="flex flex-col gap-1">
         {name}
-        {line.size && <span className="text-xs text-muted">Size {line.size}</span>}
+        {line.size && (
+          <span className="text-xs text-muted">Size {line.size}</span>
+        )}
         <span className="text-xs text-muted">
           Qty {line.quantity} × {formatPrice(line.unitPrice)}
         </span>
       </div>
-      <span className="font-medium tabular-nums">{formatPrice(line.lineTotal)}</span>
+      <span className="font-medium tabular-nums">
+        {formatPrice(line.lineTotal)}
+      </span>
     </li>
   );
 }
@@ -100,11 +114,16 @@ async function OrderDetails({ params }: { params: Params }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="rule-strong flex flex-col gap-4 pt-4" aria-labelledby="order-status">
+      <section
+        className="rule-strong flex flex-col gap-4 pt-4"
+        aria-labelledby="order-status"
+      >
         <div className="flex flex-col gap-1">
           <p className="text-xs text-muted">
             Order {orderNumber(order.id)} · placed{" "}
-            <time dateTime={order.createdAt.toISOString()}>{longDate(order.createdAt)}</time>
+            <time dateTime={order.createdAt.toISOString()}>
+              {longDate(order.createdAt)}
+            </time>
           </p>
           <h2 id="order-status" className="heading-caps">
             Status
@@ -121,7 +140,10 @@ async function OrderDetails({ params }: { params: Params }) {
         <dd>
           {order.paidAt ? (
             <>
-              Paid on <time dateTime={order.paidAt.toISOString()}>{longDate(order.paidAt)}</time>
+              Paid on{" "}
+              <time dateTime={order.paidAt.toISOString()}>
+                {longDate(order.paidAt)}
+              </time>
             </>
           ) : (
             copy.label
@@ -145,7 +167,8 @@ async function OrderDetails({ params }: { params: Params }) {
 
       <section aria-labelledby="order-items" className="flex flex-col gap-3">
         <h2 id="order-items" className="heading-caps">
-          Items <span className="font-normal text-muted">({units(itemCount)})</span>
+          Items{" "}
+          <span className="font-normal text-muted">({units(itemCount)})</span>
         </h2>
         <ul className="rule-strong">
           {order.lines.map((line) => (
@@ -160,10 +183,13 @@ async function OrderDetails({ params }: { params: Params }) {
             {order.shipping === 0 ? "Free" : formatPrice(order.shipping)}
           </dd>
           <dt className="rule-strong pt-2 font-medium">Total</dt>
-          <dd className="rule-strong pt-2 font-medium tabular-nums">{formatPrice(order.total)}</dd>
+          <dd className="rule-strong pt-2 font-medium tabular-nums">
+            {formatPrice(order.total)}
+          </dd>
         </dl>
         <p className="text-xs text-muted">
-          Prices are what you were charged at checkout; later price changes don&apos;t affect this order.
+          Prices are what you were charged at checkout; later price changes
+          don&apos;t affect this order.
         </p>
       </section>
 
@@ -179,7 +205,9 @@ async function OrderDetails({ params }: { params: Params }) {
   );
 }
 
-export default function OrderPage({ params }: PageProps<"/account/orders/[id]">) {
+export default function OrderPage({
+  params,
+}: PageProps<"/account/orders/[id]">) {
   return (
     <PageShell title="Your order" eyebrow="Account">
       <div className="max-w-2xl">

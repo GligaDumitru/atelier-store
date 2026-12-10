@@ -19,7 +19,9 @@ export function AdminNav() {
           <li key={section.href}>
             <Link
               href={section.href}
-              aria-current={isActiveSection(section.href, pathname) ? "page" : undefined}
+              aria-current={
+                isActiveSection(section.href, pathname) ? "page" : undefined
+              }
               className="link-nav text-sm"
             >
               {section.label}

@@ -15,7 +15,11 @@
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { removePurchasedFromCart } from "@/lib/cart";
-import { findOrderBySession, orderLines, recordCompletedSession } from "@/lib/checkout";
+import {
+  findOrderBySession,
+  orderLines,
+  recordCompletedSession,
+} from "@/lib/checkout";
 import { isCheckoutSessionId } from "@/lib/checkout-core";
 import { requireUser } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";

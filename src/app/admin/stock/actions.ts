@@ -5,10 +5,14 @@
 // field then goes through `parseStockChange`. The one exception is `from`,
 // read only to pick an allowlisted sign-in return page (see `returnPath`):
 // it does no work and touches no data.
-
 import { refresh, updateTag } from "next/cache";
-import { type FieldErrors, parseId, parseStockChange, type StockField } from "@/lib/admin-core";
 import { changeStock } from "@/lib/admin";
+import {
+  parseId,
+  parseStockChange,
+  type FieldErrors,
+  type StockField,
+} from "@/lib/admin-core";
 import { requireAdmin } from "@/lib/session";
 
 export type StockFormState = {
@@ -32,7 +36,8 @@ const FAILED = "Something went wrong. Nothing was saved; try again.";
  * they were on. Only admin stock pages are allowed: the value is untrusted.
  */
 function returnPath(value: FormDataEntryValue | null): string {
-  return typeof value === "string" && /^\/admin\/(stock|products\/[1-9]\d{0,8})$/.test(value)
+  return typeof value === "string" &&
+    /^\/admin\/(stock|products\/[1-9]\d{0,8})$/.test(value)
     ? value
     : "/admin/stock";
 }
@@ -47,14 +52,24 @@ export async function changeStockAction(
     const value = formData.get(name);
     return typeof value === "string" ? value.slice(0, 300) : "";
   };
-  const values = { mode: field("mode"), amount: field("amount"), note: field("note") };
+  const values = {
+    mode: field("mode"),
+    amount: field("amount"),
+    note: field("note"),
+  };
 
   const id = parseId(formData.get("id"));
-  if (id === null) return { at: Date.now(), message: "Reload the page and try again." };
+  if (id === null)
+    return { at: Date.now(), message: "Reload the page and try again." };
 
   const parsed = parseStockChange(formData);
   if (!parsed.ok) {
-    return { at: Date.now(), errors: parsed.errors, message: "Check the highlighted field.", values };
+    return {
+      at: Date.now(),
+      errors: parsed.errors,
+      message: "Check the highlighted field.",
+      values,
+    };
   }
 
   let result;
@@ -93,10 +108,18 @@ export async function changeStockAction(
   // Redraw the page's on-hand, reserved and history figures.
   refresh();
   if (!result.changed) {
-    return { at: Date.now(), ok: true, message: `Stock is already ${result.quantity}. Nothing changed.` };
+    return {
+      at: Date.now(),
+      ok: true,
+      message: `Stock is already ${result.quantity}. Nothing changed.`,
+    };
   }
   // Storefront reads of this product are cached; drop them.
   updateTag("products");
   updateTag(`product:${result.slug}`);
-  return { at: Date.now(), ok: true, message: `Stock is now ${result.quantity}.` };
+  return {
+    at: Date.now(),
+    ok: true,
+    message: `Stock is now ${result.quantity}.`,
+  };
 }

@@ -12,7 +12,12 @@ const { POST } = await import("@/app/api/stripe/webhook/route");
 const stripe = new Stripe("sk_test_unused");
 
 const eventBody = (type: string, id = "evt_1") =>
-  JSON.stringify({ id, object: "event", type, data: { object: { id: "cs_test_1", object: "checkout.session" } } });
+  JSON.stringify({
+    id,
+    object: "event",
+    type,
+    data: { object: { id: "cs_test_1", object: "checkout.session" } },
+  });
 
 const signed = (payload: string, secret = SECRET) =>
   stripe.webhooks.generateTestHeaderString({ payload, secret });
@@ -34,7 +39,9 @@ beforeEach(() => {
 
 describe("POST /api/stripe/webhook", () => {
   it("rejects a request without a signature", async () => {
-    expect((await post(eventBody("checkout.session.completed"))).status).toBe(400);
+    expect((await post(eventBody("checkout.session.completed"))).status).toBe(
+      400,
+    );
     expect(mocks.apply).not.toHaveBeenCalled();
   });
 
@@ -64,8 +71,15 @@ describe("POST /api/stripe/webhook", () => {
     const body = eventBody("checkout.session.expired");
     const response = await post(body, signed(body));
     expect(response.status).toBe(200);
-    expect(mocks.apply).toHaveBeenCalledWith(expect.objectContaining({ id: "evt_1", type: "checkout.session.expired" }));
-    expect(mocks.revalidateTag).toHaveBeenCalledWith("product:tote", { expire: 0 });
+    expect(mocks.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "evt_1",
+        type: "checkout.session.expired",
+      }),
+    );
+    expect(mocks.revalidateTag).toHaveBeenCalledWith("product:tote", {
+      expire: 0,
+    });
   });
 
   it("returns 500 so Stripe retries when applying fails", async () => {

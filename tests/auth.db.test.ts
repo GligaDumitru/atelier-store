@@ -87,7 +87,9 @@ describe.skipIf(!enabled)("Better Auth against the database", () => {
   it("signs in, keeps the session, and signs out", async () => {
     const email = emailFor("signin");
     created.push(email);
-    await auth.api.signUpEmail({ body: { name: "Returning", email, password } });
+    await auth.api.signUpEmail({
+      body: { name: "Returning", email, password },
+    });
 
     const { headers } = await auth.api.signInEmail({
       body: { email, password },

@@ -84,7 +84,9 @@ async function ProductDetail({ params }: { params: Params }) {
       {/* Price and availability for search engines; same stock state as the badge. */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: toJsonLdScript(productJsonLd(product, appOrigin())) }}
+        dangerouslySetInnerHTML={{
+          __html: toJsonLdScript(productJsonLd(product, appOrigin())),
+        }}
       />
       <nav aria-label="Breadcrumb" className="container py-4">
         <ol className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -124,7 +126,7 @@ async function ProductDetail({ params }: { params: Params }) {
 
         <div className="flex flex-col gap-6 lg:sticky lg:top-[calc(var(--spacing-header)+2rem)]">
           <div className="flex flex-col gap-3">
-            <p className="eyebrow uppercase text-muted">
+            <p className="eyebrow text-muted uppercase">
               {product.category.label}
             </p>
             <h1 className="display font-display">{product.name}</h1>
@@ -132,7 +134,9 @@ async function ProductDetail({ params }: { params: Params }) {
             <StockBadge stock={product.stock} />
           </div>
 
-          <p className="max-w-prose text-sm text-muted">{product.description}</p>
+          <p className="max-w-prose text-sm text-muted">
+            {product.description}
+          </p>
 
           <AddToBag product={product} />
 
@@ -148,8 +152,8 @@ async function ProductDetail({ params }: { params: Params }) {
           <div className="rule pt-4">
             <h2 className="heading-caps">Shipping &amp; returns</h2>
             <p className="mt-3 max-w-prose text-xs text-muted">
-              Complimentary shipping on every order. Return any unworn
-              piece within 30 days, free of charge.
+              Complimentary shipping on every order. Return any unworn piece
+              within 30 days, free of charge.
             </p>
           </div>
         </div>

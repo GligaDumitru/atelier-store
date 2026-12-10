@@ -6,14 +6,14 @@
 
 import { relations, sql } from "drizzle-orm";
 import {
-  pgTable,
-  text,
   bigint,
-  timestamp,
   boolean,
   check,
-  integer,
   index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable(

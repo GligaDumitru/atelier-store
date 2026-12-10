@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { addToCart } from "@/app/cart/actions";
 import { LiveStatus } from "@/components/live-status";
-import type { Product } from "@/lib/catalogue";
 import { initialCartState } from "@/lib/cart-state";
+import type { Product } from "@/lib/catalogue";
 
 /**
  * Size picker + add button. The server action re-reads the product, checks
@@ -40,7 +40,11 @@ export function AddToBag({ product }: { product: Product }) {
       {product.sizes && (
         <fieldset disabled={soldOut} className="flex flex-col gap-3">
           <legend className="heading-caps mb-3">Size</legend>
-          <div role="radiogroup" aria-label="Size" className="flex flex-wrap gap-2">
+          <div
+            role="radiogroup"
+            aria-label="Size"
+            className="flex flex-wrap gap-2"
+          >
             {product.sizes.map((value) => (
               <button
                 key={value}

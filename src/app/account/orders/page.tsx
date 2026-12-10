@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 
 type SearchParams = PageProps<"/account/orders">["searchParams"];
 
-const pageHref = (page: number) => (page === 1 ? "/account/orders" : `/account/orders?page=${page}`);
+const pageHref = (page: number) =>
+  page === 1 ? "/account/orders" : `/account/orders?page=${page}`;
 
 async function OrderHistory({ searchParams }: { searchParams: SearchParams }) {
   const page = parseOrderPage((await searchParams).page);
@@ -32,7 +33,9 @@ async function OrderHistory({ searchParams }: { searchParams: SearchParams }) {
   if (orders.length === 0 && page > 1) {
     return (
       <div className="flex flex-col gap-4">
-        <p className="rule-strong pt-4 text-sm text-muted">There are no orders on this page.</p>
+        <p className="rule-strong pt-4 text-sm text-muted">
+          There are no orders on this page.
+        </p>
         <Link href="/account/orders" className="btn btn-secondary self-start">
           Back to your latest orders
         </Link>
@@ -45,7 +48,10 @@ async function OrderHistory({ searchParams }: { searchParams: SearchParams }) {
       <OrderList orders={orders} caption={`Your orders, page ${page}`} />
 
       {(page > 1 || hasMore) && (
-        <nav aria-label="Order history pages" className="flex items-center justify-between gap-4 text-sm">
+        <nav
+          aria-label="Order history pages"
+          className="flex items-center justify-between gap-4 text-sm"
+        >
           {page > 1 ? (
             <Link href={pageHref(page - 1)} className="btn btn-secondary">
               Newer orders
@@ -64,14 +70,19 @@ async function OrderHistory({ searchParams }: { searchParams: SearchParams }) {
         </nav>
       )}
 
-      <Link href="/account" className="link-nav self-start text-sm underline underline-offset-4">
+      <Link
+        href="/account"
+        className="link-nav self-start text-sm underline underline-offset-4"
+      >
         Back to your account
       </Link>
     </div>
   );
 }
 
-export default function OrderHistoryPage({ searchParams }: PageProps<"/account/orders">) {
+export default function OrderHistoryPage({
+  searchParams,
+}: PageProps<"/account/orders">) {
   return (
     <PageShell title="Order history" eyebrow="Account">
       <div className="max-w-3xl">

@@ -10,7 +10,10 @@ const reasonLabel: Record<StockMovementReason, string> = {
 };
 
 const when = (date: Date) =>
-  new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
 
 /** A product's recent stock changes from the `stock_movements` log. */
 export function StockHistory({ movements }: { movements: StockMovementRow[] }) {
@@ -43,22 +46,35 @@ export function StockHistory({ movements }: { movements: StockMovementRow[] }) {
         {movements.map((movement) => (
           <tr key={movement.id} className="border-b align-top">
             <td className="py-2 pr-4 whitespace-nowrap text-muted">
-              <time dateTime={movement.createdAt.toISOString()}>{when(movement.createdAt)}</time>
+              <time dateTime={movement.createdAt.toISOString()}>
+                {when(movement.createdAt)}
+              </time>
             </td>
             <td className="py-2 pr-4 text-right tabular-nums">
-              {movement.delta > 0 ? `+${movement.delta}` : `−${Math.abs(movement.delta)}`}
+              {movement.delta > 0
+                ? `+${movement.delta}`
+                : `−${Math.abs(movement.delta)}`}
             </td>
-            <td className="py-2 pr-4 text-right tabular-nums">{movement.quantityAfter}</td>
+            <td className="py-2 pr-4 text-right tabular-nums">
+              {movement.quantityAfter}
+            </td>
             <td className="py-2">
               {reasonLabel[movement.reason]}
               {movement.orderId && (
                 <span className="text-muted">
                   {" "}
-                  · order <span className="font-mono text-xs">{orderNumber(movement.orderId)}</span>
+                  · order{" "}
+                  <span className="font-mono text-xs">
+                    {orderNumber(movement.orderId)}
+                  </span>
                 </span>
               )}
-              {movement.actorEmail && <span className="text-muted"> · {movement.actorEmail}</span>}
-              {movement.note && <p className="text-xs text-muted">“{movement.note}”</p>}
+              {movement.actorEmail && (
+                <span className="text-muted"> · {movement.actorEmail}</span>
+              )}
+              {movement.note && (
+                <p className="text-xs text-muted">“{movement.note}”</p>
+              )}
             </td>
           </tr>
         ))}

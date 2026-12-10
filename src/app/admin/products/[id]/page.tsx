@@ -5,15 +5,22 @@ import { Suspense } from "react";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ProductForm } from "@/components/admin/product-form";
 import { StockForm } from "@/components/admin/stock-form";
-import { ShellSkeleton } from "@/components/page-shell";
-import { getAdminProduct, listCategoryOptions, listStockMovements } from "@/lib/admin";
 import { StockHistory } from "@/components/admin/stock-history";
+import { ShellSkeleton } from "@/components/page-shell";
+import {
+  getAdminProduct,
+  listCategoryOptions,
+  listStockMovements,
+} from "@/lib/admin";
 import { centsToInput, parseId } from "@/lib/admin-core";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Edit product" };
 
-async function EditProduct({ params, searchParams }: PageProps<"/admin/products/[id]">) {
+async function EditProduct({
+  params,
+  searchParams,
+}: PageProps<"/admin/products/[id]">) {
   const { id: rawId } = await params;
   await requireAdmin(`/admin/products/${encodeURIComponent(rawId)}`);
 
@@ -57,7 +64,10 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
         </p>
       </AdminHeader>
       <div className="flex max-w-2xl flex-col gap-12">
-        <section aria-labelledby="stock-title" className="rule-strong flex flex-col gap-4 pt-6">
+        <section
+          aria-labelledby="stock-title"
+          className="rule-strong flex flex-col gap-4 pt-6"
+        >
           <h2 id="stock-title" className="heading-caps">
             Availability
           </h2>
@@ -89,7 +99,9 @@ async function EditProduct({ params, searchParams }: PageProps<"/admin/products/
 
 // Client navigations between admin sections only re-render below the shared
 // admin layout, so each page needs its own Suspense around the session read.
-export default function EditProductPage(props: PageProps<"/admin/products/[id]">) {
+export default function EditProductPage(
+  props: PageProps<"/admin/products/[id]">,
+) {
   return (
     <Suspense fallback={<ShellSkeleton rows={6} />}>
       <EditProduct {...props} />

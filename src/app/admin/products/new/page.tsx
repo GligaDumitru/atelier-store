@@ -10,10 +10,9 @@ import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "New product" };
 
-const empty = Object.fromEntries(productFields.map((field) => [field, ""])) as Record<
-  (typeof productFields)[number],
-  string
->;
+const empty = Object.fromEntries(
+  productFields.map((field) => [field, ""]),
+) as Record<(typeof productFields)[number], string>;
 
 async function NewProduct() {
   await requireAdmin("/admin/products/new");
@@ -23,8 +22,8 @@ async function NewProduct() {
     <>
       <AdminHeader title="New product">
         <p>
-          New products start with no stock, so they show as out of stock until you set a
-          quantity on the next page.
+          New products start with no stock, so they show as out of stock until
+          you set a quantity on the next page.
         </p>
       </AdminHeader>
       <div className="flex max-w-2xl flex-col gap-8">

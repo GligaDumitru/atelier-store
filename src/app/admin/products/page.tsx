@@ -32,12 +32,19 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
   return (
     <>
       <AdminHeader title="Products">
-        <p>Prices and stock here are live; the storefront updates within moments of a save.</p>
+        <p>
+          Prices and stock here are live; the storefront updates within moments
+          of a save.
+        </p>
       </AdminHeader>
 
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <form action="/admin/products" role="search" className="flex items-end gap-3">
+          <form
+            action="/admin/products"
+            role="search"
+            className="flex items-end gap-3"
+          >
             <div className="field w-64">
               <label htmlFor="product-search" className="field__label">
                 Search by name or slug
@@ -77,7 +84,10 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
                 <th scope="col" className="py-3 pr-4 font-normal">
                   Product
                 </th>
-                <th scope="col" className="hidden py-3 pr-4 font-normal md:table-cell">
+                <th
+                  scope="col"
+                  className="hidden py-3 pr-4 font-normal md:table-cell"
+                >
                   Category
                 </th>
                 <th scope="col" className="py-3 pr-4 text-right font-normal">
@@ -109,7 +119,9 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
                     >
                       {product.name}
                     </Link>
-                    <p className="font-mono text-xs text-muted">{product.slug}</p>
+                    <p className="font-mono text-xs text-muted">
+                      {product.slug}
+                    </p>
                   </td>
                   <td className="hidden py-3 pr-4 text-muted md:table-cell">
                     {product.department ? `${product.department} / ` : ""}
@@ -119,8 +131,12 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
                     {formatPrice(product.price)}
                   </td>
                   <td className="py-3">
-                    <span className="tabular-nums">{product.stockQuantity}</span>{" "}
-                    <span className="text-muted">· {availabilityLabel(product.stockQuantity)}</span>
+                    <span className="tabular-nums">
+                      {product.stockQuantity}
+                    </span>{" "}
+                    <span className="text-muted">
+                      · {availabilityLabel(product.stockQuantity)}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -129,7 +145,10 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
         )}
 
         {(page > 1 || hasMore) && (
-          <nav aria-label="Product pages" className="flex items-center gap-6 text-sm">
+          <nav
+            aria-label="Product pages"
+            className="flex items-center gap-6 text-sm"
+          >
             {page > 1 && (
               <Link href={listHref(q, page - 1)} className="link-nav">
                 Previous

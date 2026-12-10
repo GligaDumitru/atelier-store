@@ -8,10 +8,13 @@
 // the same items again after — which changes no price or quantity. Stock is checked twice: a
 // fresh read before anything is written, then again under row locks while it
 // is reserved.
-
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCartProducts, readCartCookie, saveReconciledCart } from "@/lib/cart";
+import {
+  getCartProducts,
+  readCartCookie,
+  saveReconciledCart,
+} from "@/lib/cart";
 import { reconcile } from "@/lib/cart-core";
 import {
   CheckoutRefusal,
@@ -26,7 +29,10 @@ import { requireUser } from "@/lib/session";
 
 const UNAVAILABLE = "Checkout is unavailable right now. Try again.";
 
-const refuse = (message: string, extra: Partial<CheckoutState> = {}): CheckoutState => ({
+const refuse = (
+  message: string,
+  extra: Partial<CheckoutState> = {},
+): CheckoutState => ({
   ok: false,
   message,
   at: Date.now(),
@@ -34,10 +40,13 @@ const refuse = (message: string, extra: Partial<CheckoutState> = {}): CheckoutSt
 });
 
 const alreadyPaid = (orderId: string): CheckoutState =>
-  refuse("You've just paid for these items. Check that order before buying them again.", {
-    href: `/account/orders/${orderId}`,
-    confirm: orderId,
-  });
+  refuse(
+    "You've just paid for these items. Check that order before buying them again.",
+    {
+      href: `/account/orders/${orderId}`,
+      confirm: orderId,
+    },
+  );
 
 /**
  * The bag can't be bought as it stands: save what can be bought right now
@@ -48,9 +57,12 @@ async function updatedBag(fallback: string): Promise<CheckoutState> {
   refresh(); // re-render /cart with the saved bag
   try {
     const view = await saveReconciledCart();
-    if (view.lines.length === 0) return refuse("Nothing in your bag is available right now.");
+    if (view.lines.length === 0)
+      return refuse("Nothing in your bag is available right now.");
     const changes = view.notices.length > 0 ? `${view.notices.join(" ")} ` : "";
-    return refuse(`We updated your bag. ${changes}Review it and check out again.`);
+    return refuse(
+      `We updated your bag. ${changes}Review it and check out again.`,
+    );
   } catch (error) {
     console.error("[checkout] could not update bag", error);
     return refuse(fallback);
@@ -66,7 +78,10 @@ export async function startCheckout(
   // The paid order the shopper chose to buy again anyway, if any. It only
   // silences the warning about that same order, never a different one.
   const confirmValue = formData.get("confirm");
-  const confirmedOrderId = typeof confirmValue === "string" && isOrderId(confirmValue) ? confirmValue : null;
+  const confirmedOrderId =
+    typeof confirmValue === "string" && isOrderId(confirmValue)
+      ? confirmValue
+      : null;
 
   const cart = await readCartCookie();
   if (cart.lines.length === 0) return refuse("Your bag is empty.");
@@ -76,7 +91,11 @@ export async function startCheckout(
   //    is reconciled, because the paid order's own stock decrement can make
   //    reconciling drop or clamp exactly those lines.
   try {
-    const paidOrderId = await findRecentPurchaseInCart(user.id, cart, confirmedOrderId);
+    const paidOrderId = await findRecentPurchaseInCart(
+      user.id,
+      cart,
+      confirmedOrderId,
+    );
     if (paidOrderId) return alreadyPaid(paidOrderId);
   } catch (error) {
     console.error("[checkout] recent order read failed", error);
@@ -86,7 +105,10 @@ export async function startCheckout(
   // 1. Fresh (uncached) read: if the bag can't be bought exactly as shown,
   //    update it and let the shopper review before anything is reserved.
   try {
-    const view = reconcile(cart, await getCartProducts(cart.lines.map((l) => l.slug)));
+    const view = reconcile(
+      cart,
+      await getCartProducts(cart.lines.map((l) => l.slug)),
+    );
     if (view.notices.length > 0 || view.lines.length === 0) {
       return updatedBag("Your bag has changed. Review it and try again.");
     }

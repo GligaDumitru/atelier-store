@@ -39,14 +39,11 @@ export function PageShell({
           </ol>
         </nav>
 
-        <section
-          className="container pb-12 lg:pb-16"
-          aria-labelledby={titleId}
-        >
+        <section className="container pb-12 lg:pb-16" aria-labelledby={titleId}>
           <div className={narrow ? "mx-auto max-w-md" : undefined}>
             <div className="flex flex-col gap-3 pt-4 pb-8 md:pt-8 md:pb-12">
               {eyebrow && (
-                <p className="eyebrow uppercase text-muted">{eyebrow}</p>
+                <p className="eyebrow text-muted uppercase">{eyebrow}</p>
               )}
               <h1 id={titleId} className="display font-display">
                 {title}

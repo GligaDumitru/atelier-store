@@ -1,12 +1,12 @@
 "use client";
 
-import { type ReactNode, useActionState } from "react";
-import { LiveStatus } from "@/components/live-status";
+import { useActionState, type ReactNode } from "react";
 import {
   createProductAction,
-  type ProductFormState,
   updateProductAction,
+  type ProductFormState,
 } from "@/app/admin/products/actions";
+import { LiveStatus } from "@/components/live-status";
 import { PRODUCT_LIMITS, type ProductField } from "@/lib/admin-core";
 
 export type CategoryChoice = { id: number; name: string; department: string };
@@ -27,10 +27,10 @@ type Props = {
  * exists because carts and links use it.
  */
 export function ProductForm(props: Props) {
-  const [state, formAction, pending] = useActionState<ProductFormState, FormData>(
-    props.mode === "create" ? createProductAction : updateProductAction,
-    {},
-  );
+  const [state, formAction, pending] = useActionState<
+    ProductFormState,
+    FormData
+  >(props.mode === "create" ? createProductAction : updateProductAction, {});
   const values = state.values ?? props.initial;
   const errors = state.errors ?? {};
 
@@ -44,15 +44,26 @@ export function ProductForm(props: Props) {
     "aria-describedby": errors[name] ? `product-${name}-error` : undefined,
   });
 
-  const departments = [...new Set(props.categories.map((category) => category.department))];
+  const departments = [
+    ...new Set(props.categories.map((category) => category.department)),
+  ];
 
   return (
     <div className="flex flex-col gap-4">
-      <form key={state.at ?? 0} action={formAction} noValidate className="flex flex-col gap-8">
+      <form
+        key={state.at ?? 0}
+        action={formAction}
+        noValidate
+        className="flex flex-col gap-8"
+      >
         {props.mode === "edit" && (
           <>
             <input type="hidden" name="id" value={props.productId} />
-            <input type="hidden" name="version" value={state.version ?? props.version} />
+            <input
+              type="hidden"
+              name="version"
+              value={state.version ?? props.version}
+            />
           </>
         )}
 
@@ -86,7 +97,9 @@ export function ProductForm(props: Props) {
           ) : (
             <div className="field">
               <span className="field__label">Slug</span>
-              <p className="min-h-control content-center font-mono text-sm">{props.slug}</p>
+              <p className="min-h-control content-center font-mono text-sm">
+                {props.slug}
+              </p>
               <p className="field__hint">Fixed: carts and links use it.</p>
             </div>
           )}
@@ -101,7 +114,11 @@ export function ProductForm(props: Props) {
               />
             </Field>
             <Field name="categoryId" label="Category" error={errors.categoryId}>
-              <select {...field("categoryId")} className="field__input" required>
+              <select
+                {...field("categoryId")}
+                className="field__input"
+                required
+              >
                 <option value="">Choose a category</option>
                 {departments.map((department) => (
                   <optgroup key={department} label={department}>
@@ -118,7 +135,11 @@ export function ProductForm(props: Props) {
             </Field>
           </div>
 
-          <Field name="description" label="Description" error={errors.description}>
+          <Field
+            name="description"
+            label="Description"
+            error={errors.description}
+          >
             <textarea
               {...field("description")}
               className="field__input py-2"
@@ -133,7 +154,11 @@ export function ProductForm(props: Props) {
             error={errors.details}
             hint={`One per line, up to ${PRODUCT_LIMITS.details}.`}
           >
-            <textarea {...field("details")} className="field__input py-2" rows={4} />
+            <textarea
+              {...field("details")}
+              className="field__input py-2"
+              rows={4}
+            />
           </Field>
           <div className="grid gap-6 sm:grid-cols-2">
             <Field
@@ -144,8 +169,17 @@ export function ProductForm(props: Props) {
             >
               <input {...field("sizes")} className="field__input" />
             </Field>
-            <Field name="tag" label="Tag" error={errors.tag} hint='Optional label, e.g. "New".'>
-              <input {...field("tag")} className="field__input" maxLength={PRODUCT_LIMITS.tag} />
+            <Field
+              name="tag"
+              label="Tag"
+              error={errors.tag}
+              hint='Optional label, e.g. "New".'
+            >
+              <input
+                {...field("tag")}
+                className="field__input"
+                maxLength={PRODUCT_LIMITS.tag}
+              />
             </Field>
           </div>
         </fieldset>
@@ -158,9 +192,18 @@ export function ProductForm(props: Props) {
             error={errors.imageSrc}
             hint="An https://images.unsplash.com/ address."
           >
-            <input {...field("imageSrc")} className="field__input" type="url" required />
+            <input
+              {...field("imageSrc")}
+              className="field__input"
+              type="url"
+              required
+            />
           </Field>
-          <Field name="imageAlt" label="Image description" error={errors.imageAlt}>
+          <Field
+            name="imageAlt"
+            label="Image description"
+            error={errors.imageAlt}
+          >
             <input
               {...field("imageAlt")}
               className="field__input"
@@ -169,18 +212,40 @@ export function ProductForm(props: Props) {
             />
           </Field>
           <div className="grid gap-6 sm:grid-cols-2">
-            <Field name="imageWidth" label="Width (px)" error={errors.imageWidth}>
-              <input {...field("imageWidth")} className="field__input" inputMode="numeric" required />
+            <Field
+              name="imageWidth"
+              label="Width (px)"
+              error={errors.imageWidth}
+            >
+              <input
+                {...field("imageWidth")}
+                className="field__input"
+                inputMode="numeric"
+                required
+              />
             </Field>
-            <Field name="imageHeight" label="Height (px)" error={errors.imageHeight}>
-              <input {...field("imageHeight")} className="field__input" inputMode="numeric" required />
+            <Field
+              name="imageHeight"
+              label="Height (px)"
+              error={errors.imageHeight}
+            >
+              <input
+                {...field("imageHeight")}
+                className="field__input"
+                inputMode="numeric"
+                required
+              />
             </Field>
           </div>
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-4">
           <button type="submit" className="btn btn-primary" disabled={pending}>
-            {pending ? "Saving…" : props.mode === "create" ? "Create product" : "Save changes"}
+            {pending
+              ? "Saving…"
+              : props.mode === "create"
+                ? "Create product"
+                : "Save changes"}
           </button>
         </div>
       </form>

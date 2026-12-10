@@ -8,7 +8,19 @@
 // database (leaf category, unique slug, concurrent edits) are enforced here.
 
 import "server-only";
-import { and, asc, desc, eq, gt, ilike, isNotNull, lte, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  isNotNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
@@ -18,18 +30,18 @@ import {
   orders,
   productImages,
   products,
-  type StockMovementReason,
   stockMovements,
+  type StockMovementReason,
 } from "@/db/schema";
-import { type Tx, withTransaction } from "@/db/tx";
+import { withTransaction, type Tx } from "@/db/tx";
 import {
+  PRODUCT_LIMITS,
+  toContainsPattern,
   type NewProductInput,
   type ProductImageInput,
   type ProductInput,
-  PRODUCT_LIMITS,
   type StockChange,
   type StockFilter,
-  toContainsPattern,
 } from "@/lib/admin-core";
 import { takePage } from "@/lib/orders-core";
 import { LOW_STOCK_AT } from "@/lib/stock";
@@ -77,7 +89,11 @@ export async function listAdminProducts({
   q = "",
   page = 1,
   pageSize = ADMIN_PRODUCTS_PAGE_SIZE,
-}: { q?: string; page?: number; pageSize?: number }) {
+}: {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}) {
   const pattern = q ? toContainsPattern(q) : null;
   const rows = await db
     .select({
@@ -96,9 +112,16 @@ export async function listAdminProducts({
     .leftJoin(parents, eq(categories.parentId, parents.id))
     .leftJoin(
       productImages,
-      and(eq(productImages.productId, products.id), eq(productImages.position, 0)),
+      and(
+        eq(productImages.productId, products.id),
+        eq(productImages.position, 0),
+      ),
     )
-    .where(pattern ? or(ilike(products.name, pattern), ilike(products.slug, pattern)) : undefined)
+    .where(
+      pattern
+        ? or(ilike(products.name, pattern), ilike(products.slug, pattern))
+        : undefined,
+    )
     .orderBy(desc(products.createdAt), desc(products.id))
     .limit(pageSize + 1)
     .offset((page - 1) * pageSize);
@@ -106,10 +129,17 @@ export async function listAdminProducts({
   const { items, hasMore } = takePage(rows, pageSize);
   return {
     products: items.map(
-      ({ thumbnailSrc, thumbnailAlt, priceCents, ...row }): AdminProductSummary => ({
+      ({
+        thumbnailSrc,
+        thumbnailAlt,
+        priceCents,
+        ...row
+      }): AdminProductSummary => ({
         ...row,
         price: priceCents / 100,
-        thumbnail: thumbnailSrc ? { src: thumbnailSrc, alt: thumbnailAlt ?? "" } : null,
+        thumbnail: thumbnailSrc
+          ? { src: thumbnailSrc, alt: thumbnailAlt ?? "" }
+          : null,
       }),
     ),
     page,
@@ -117,7 +147,9 @@ export async function listAdminProducts({
   };
 }
 
-export async function getAdminProduct(id: number): Promise<AdminProduct | null> {
+export async function getAdminProduct(
+  id: number,
+): Promise<AdminProduct | null> {
   const row = await db.query.products.findFirst({
     where: eq(products.id, id),
     columns: {
@@ -144,13 +176,21 @@ export async function getAdminProduct(id: number): Promise<AdminProduct | null> 
   if (!row) return null;
 
   const { updatedAt, images, ...product } = row;
-  return { ...product, version: updatedAt.toISOString(), image: images[0] ?? null };
+  return {
+    ...product,
+    version: updatedAt.toISOString(),
+    image: images[0] ?? null,
+  };
 }
 
 /** Every category a product can be filed under, grouped by department. */
 export async function listCategoryOptions(): Promise<CategoryOption[]> {
   return db
-    .select({ id: categories.id, name: categories.name, department: parents.name })
+    .select({
+      id: categories.id,
+      name: categories.name,
+      department: parents.name,
+    })
     .from(categories)
     .innerJoin(parents, eq(categories.parentId, parents.id))
     .orderBy(asc(parents.id), asc(categories.id));
@@ -200,7 +240,11 @@ export async function createProduct(
       }
       const [created] = await tx
         .insert(products)
-        .values({ slug: input.slug, ...productColumns(input), stockQuantity: 0 })
+        .values({
+          slug: input.slug,
+          ...productColumns(input),
+          stockQuantity: 0,
+        })
         .returning({ id: products.id, slug: products.slug });
       await saveImage(tx, created.id, input.image);
       return { ok: true, ...created } as const;
@@ -238,11 +282,18 @@ export async function updateProduct(
       )
       .returning({ slug: products.slug, updatedAt: products.updatedAt });
     if (!updated) {
-      const [exists] = await tx.select({ id: products.id }).from(products).where(eq(products.id, id));
+      const [exists] = await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(eq(products.id, id));
       return { ok: false, reason: exists ? "stale" : "not-found" } as const;
     }
     await saveImage(tx, id, input.image);
-    return { ok: true, slug: updated.slug, version: updated.updatedAt.toISOString() } as const;
+    return {
+      ok: true,
+      slug: updated.slug,
+      version: updated.updatedAt.toISOString(),
+    } as const;
   });
 }
 
@@ -296,8 +347,16 @@ export async function changeStock(
     let next: number;
     if (change.mode === "set") {
       // The parser bounds this too; checked again because this is exported.
-      if (!Number.isInteger(change.quantity) || change.quantity < 0 || change.quantity > PRODUCT_LIMITS.stock) {
-        return { ok: false, reason: "out-of-range", current: row.quantity } as const;
+      if (
+        !Number.isInteger(change.quantity) ||
+        change.quantity < 0 ||
+        change.quantity > PRODUCT_LIMITS.stock
+      ) {
+        return {
+          ok: false,
+          reason: "out-of-range",
+          current: row.quantity,
+        } as const;
       }
       if (row.quantity !== change.expected) {
         return { ok: false, reason: "stale", current: row.quantity } as const;
@@ -306,15 +365,27 @@ export async function changeStock(
     } else {
       next = row.quantity + change.delta;
       if (next < 0 || (change.delta > 0 && next > PRODUCT_LIMITS.stock)) {
-        return { ok: false, reason: "out-of-range", current: row.quantity } as const;
+        return {
+          ok: false,
+          reason: "out-of-range",
+          current: row.quantity,
+        } as const;
       }
     }
     // Setting the number it already is changes nothing and logs nothing.
     if (next === row.quantity) {
-      return { ok: true, slug: row.slug, quantity: next, changed: false } as const;
+      return {
+        ok: true,
+        slug: row.slug,
+        quantity: next,
+        changed: false,
+      } as const;
     }
 
-    await tx.update(products).set({ stockQuantity: next }).where(eq(products.id, id));
+    await tx
+      .update(products)
+      .set({ stockQuantity: next })
+      .where(eq(products.id, id));
     await tx.insert(stockMovements).values({
       productId: id,
       delta: next - row.quantity,
@@ -356,7 +427,10 @@ export const STOCK_PAGE_SIZE = 25;
 const stockFilters: Record<StockFilter, SQL | undefined> = {
   all: undefined,
   "sold-out": eq(products.stockQuantity, 0),
-  low: and(gt(products.stockQuantity, 0), lte(products.stockQuantity, LOW_STOCK_AT)),
+  low: and(
+    gt(products.stockQuantity, 0),
+    lte(products.stockQuantity, LOW_STOCK_AT),
+  ),
   "in-stock": gt(products.stockQuantity, LOW_STOCK_AT),
 };
 
@@ -416,7 +490,9 @@ export async function listStock({
     .where(
       and(
         stockFilters[filter],
-        pattern ? or(ilike(products.name, pattern), ilike(products.slug, pattern)) : undefined,
+        pattern
+          ? or(ilike(products.name, pattern), ilike(products.slug, pattern))
+          : undefined,
       ),
     )
     .orderBy(asc(products.stockQuantity), asc(products.name), asc(products.id))
@@ -463,7 +539,9 @@ export async function listStockMovements(
       actorUserId: true,
     },
   });
-  const actorIds = [...new Set(rows.map((row) => row.actorUserId).filter((id) => id !== null))];
+  const actorIds = [
+    ...new Set(rows.map((row) => row.actorUserId).filter((id) => id !== null)),
+  ];
   const actors = actorIds.length
     ? await db.query.user.findMany({
         where: (user, { inArray }) => inArray(user.id, actorIds),

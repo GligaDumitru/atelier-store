@@ -1,0 +1,22 @@
+# Prose is written by hand and by agents; Prettier would rewrap it.
+*.md
+
+# Generated or owned by a tool
+drizzle/
+package.json
+package-lock.json
+next-env.d.ts
+*.tsbuildinfo
+skills-lock.json
+
+# Build output and local tool state (also gitignored)
+.next/
+.vercel/
+.neon/
+
+# Agent skills and settings
+.claude/
+.agents/
+
+# Review records
+docs/reviews/

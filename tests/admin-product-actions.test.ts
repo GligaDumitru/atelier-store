@@ -17,9 +17,8 @@ vi.mock("next/cache", () => ({ updateTag }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/lib/admin", () => admin);
 
-const { createProductAction, updateProductAction } = await import(
-  "@/app/admin/products/actions"
-);
+const { createProductAction, updateProductAction } =
+  await import("@/app/admin/products/actions");
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
@@ -50,8 +49,14 @@ beforeEach(() => {
 
 describe("createProductAction", () => {
   it("returns field errors and writes nothing for invalid input", async () => {
-    const state = await createProductAction({}, form({ ...product, price: "free", slug: "" }));
-    expect(state.errors).toMatchObject({ price: expect.any(String), slug: expect.any(String) });
+    const state = await createProductAction(
+      {},
+      form({ ...product, price: "free", slug: "" }),
+    );
+    expect(state.errors).toMatchObject({
+      price: expect.any(String),
+      slug: expect.any(String),
+    });
     expect(state.values?.price).toBe("free");
     expect(admin.createProduct).not.toHaveBeenCalled();
     expect(updateTag).not.toHaveBeenCalled();
@@ -63,7 +68,11 @@ describe("createProductAction", () => {
       "REDIRECT /admin/products/42?created=1",
     );
     expect(admin.createProduct).toHaveBeenCalledWith(
-      expect.objectContaining({ slug: "tote", priceCents: 12000, categoryId: 3 }),
+      expect.objectContaining({
+        slug: "tote",
+        priceCents: 12000,
+        categoryId: 3,
+      }),
     );
     expect(updateTag).toHaveBeenCalledWith("products");
     expect(updateTag).toHaveBeenCalledWith("product:tote");
@@ -96,7 +105,11 @@ describe("updateProductAction", () => {
     form({ ...product, id: "42", version: VERSION, ...fields });
 
   it("saves against the submitted version and never sends a slug", async () => {
-    admin.updateProduct.mockResolvedValue({ ok: true, slug: "tote", version: "v2" });
+    admin.updateProduct.mockResolvedValue({
+      ok: true,
+      slug: "tote",
+      version: "v2",
+    });
     const state = await updateProductAction({}, edit({ slug: "renamed" }));
     expect(admin.updateProduct).toHaveBeenCalledWith(
       42,

@@ -10,7 +10,7 @@
 
 import { revalidateTag } from "next/cache";
 import Stripe from "stripe";
-import { type HandledEvent, isHandledEvent } from "@/lib/checkout-core";
+import { isHandledEvent, type HandledEvent } from "@/lib/checkout-core";
 import { applyCheckoutEvent } from "@/lib/checkout-webhook";
 import { getStripe } from "@/lib/stripe";
 
@@ -48,15 +48,24 @@ export async function POST(request: Request) {
     return json(500, { error: "verification failed" });
   }
 
-  if (!isHandledEvent(event.type)) return json(200, { received: true, ignored: true });
+  if (!isHandledEvent(event.type))
+    return json(200, { received: true, ignored: true });
 
   try {
-    const result = await applyCheckoutEvent(event as Stripe.Event & { type: HandledEvent });
-    for (const slug of result.slugs) revalidateTag(`product:${slug}`, { expire: 0 });
+    const result = await applyCheckoutEvent(
+      event as Stripe.Event & { type: HandledEvent },
+    );
+    for (const slug of result.slugs)
+      revalidateTag(`product:${slug}`, { expire: 0 });
     if (result.slugs.length > 0) revalidateTag("products", { expire: 0 });
     return json(200, { received: true, outcome: result.outcome });
   } catch (error) {
-    console.error("[stripe-webhook] failed to apply", event.id, event.type, error);
+    console.error(
+      "[stripe-webhook] failed to apply",
+      event.id,
+      event.type,
+      error,
+    );
     return json(500, { error: "processing failed" });
   }
 }

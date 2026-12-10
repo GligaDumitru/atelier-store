@@ -66,7 +66,8 @@ const pages = filesNamed(ADMIN_DIR, ["page.tsx"]);
 const layouts = filesNamed(ADMIN_DIR, ["layout.tsx"]);
 const routes = filesNamed(ADMIN_DIR, ["route.ts"]);
 const actionModules = filesNamed(ADMIN_DIR, ["actions.ts"]);
-const named = (files: string[]) => files.map((file) => [relative(process.cwd(), file), file]);
+const named = (files: string[]) =>
+  files.map((file) => [relative(process.cwd(), file), file]);
 
 const props = {
   params: Promise.resolve({ id: "1" }),
@@ -144,15 +145,21 @@ describe("admin pages", () => {
     },
   );
 
-  it.each(named(layouts))("%s leaves the admin nav to AdminFrame", (_, file) => {
-    const source = readFileSync(file, "utf8");
-    expect(source).toContain("<AdminFrame>");
-    expect(source).not.toContain("<AdminNav");
-  });
+  it.each(named(layouts))(
+    "%s leaves the admin nav to AdminFrame",
+    (_, file) => {
+      const source = readFileSync(file, "utf8");
+      expect(source).toContain("<AdminFrame>");
+      expect(source).not.toContain("<AdminNav");
+    },
+  );
 
-  it.each(named(routes))("route handler %s checks the admin role", (_, file) => {
-    expect(readFileSync(file, "utf8")).toContain("requireAdmin(");
-  });
+  it.each(named(routes))(
+    "route handler %s checks the admin role",
+    (_, file) => {
+      expect(readFileSync(file, "utf8")).toContain("requireAdmin(");
+    },
+  );
 });
 
 describe("admin server actions", () => {
@@ -160,26 +167,36 @@ describe("admin server actions", () => {
     expect(actionModules.length).toBeGreaterThan(0);
   });
 
-  it.each(named(actionModules))("every action in %s refuses a non-admin first", async (_, file) => {
-    const actions = Object.entries(await import(file)).filter(
-      (entry): entry is [string, (...args: unknown[]) => Promise<unknown>] =>
-        typeof entry[1] === "function",
-    );
-    expect(actions.length).toBeGreaterThan(0);
+  it.each(named(actionModules))(
+    "every action in %s refuses a non-admin first",
+    async (_, file) => {
+      const actions = Object.entries(await import(file)).filter(
+        (entry): entry is [string, (...args: unknown[]) => Promise<unknown>] =>
+          typeof entry[1] === "function",
+      );
+      expect(actions.length).toBeGreaterThan(0);
 
-    for (const [name, action] of actions) {
-      requireAdmin.mockClear();
-      const formData = new FormData();
-      formData.set("id", "1");
-      await expect(action({}, formData), name).rejects.toBeInstanceOf(NotFound);
-      expect(requireAdmin, name).toHaveBeenCalled();
-      expect(sideEffect, name).not.toHaveBeenCalled();
-    }
-  });
+      for (const [name, action] of actions) {
+        requireAdmin.mockClear();
+        const formData = new FormData();
+        formData.set("id", "1");
+        await expect(action({}, formData), name).rejects.toBeInstanceOf(
+          NotFound,
+        );
+        expect(requireAdmin, name).toHaveBeenCalled();
+        expect(sideEffect, name).not.toHaveBeenCalled();
+      }
+    },
+  );
 });
 
 describe("AdminFrame", () => {
-  const user = (role: string) => ({ id: "u1", name: "U", email: "u@example.test", role });
+  const user = (role: string) => ({
+    id: "u1",
+    name: "U",
+    email: "u@example.test",
+    role,
+  });
   const frame = async () => {
     const { AdminFrame } = await import("@/components/admin/admin-frame");
     return AdminFrame({ children: "page" });
@@ -213,6 +230,8 @@ describe("admin nav", () => {
     expect(isActiveSection("/admin", "/admin")).toBe(true);
     expect(isActiveSection("/admin", "/admin/products")).toBe(false);
     expect(isActiveSection("/admin/products", "/admin/products/12")).toBe(true);
-    expect(isActiveSection("/admin/products", "/admin/products-archive")).toBe(false);
+    expect(isActiveSection("/admin/products", "/admin/products-archive")).toBe(
+      false,
+    );
   });
 });

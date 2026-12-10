@@ -15,7 +15,9 @@ import { requireUser } from "@/lib/session";
  * session's user id; nothing from the request picks the owner.
  */
 export async function requireOwnOrder(orderId: string): Promise<Order> {
-  const user = await requireUser(`/account/orders/${encodeURIComponent(orderId)}`);
+  const user = await requireUser(
+    `/account/orders/${encodeURIComponent(orderId)}`,
+  );
   if (!isOrderId(orderId)) notFound();
 
   const order = await getOrderForUser(user.id, orderId);

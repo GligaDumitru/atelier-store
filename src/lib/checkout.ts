@@ -11,29 +11,29 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db } from "@/db";
+import { isUniqueViolation } from "@/db/errors";
 import {
-  type OrderStatus,
   orderItems,
   orders,
   products,
   stockMovements,
-  type StripePaymentStatus,
   stripePaymentStatuses,
+  type OrderStatus,
+  type StripePaymentStatus,
 } from "@/db/schema";
-import { isUniqueViolation } from "@/db/errors";
-import { type Tx, withTransaction } from "@/db/tx";
-import { type Cart, type CartLine, cartContains } from "@/lib/cart-core";
+import { withTransaction, type Tx } from "@/db/tx";
+import { cartContains, type Cart, type CartLine } from "@/lib/cart-core";
 import {
   CHECKOUT_TTL_MS,
-  RECENT_PURCHASE_MS,
-  SESSION_TTL_MS,
   CURRENCY,
   draftOrder,
   INTEGRATION_IDENTIFIER,
-  type LockedProduct,
-  SHIPPING_COUNTRIES,
+  RECENT_PURCHASE_MS,
+  SESSION_TTL_MS,
   sessionMatchesOrder,
+  SHIPPING_COUNTRIES,
   toStripeLineItems,
+  type LockedProduct,
 } from "@/lib/checkout-core";
 import type { SessionUser } from "@/lib/session";
 import { appOrigin, getStripe } from "@/lib/stripe";
@@ -60,7 +60,12 @@ export type ReservedOrder = {
   currency: string;
   totalCents: number;
   expiresAt: Date;
-  lines: { name: string; size: string | null; unitPriceCents: number; quantity: number }[];
+  lines: {
+    name: string;
+    size: string | null;
+    unitPriceCents: number;
+    quantity: number;
+  }[];
   /** Slugs whose stock changed, for cache invalidation. */
   slugs: string[];
 };
@@ -104,22 +109,37 @@ export async function reserveOrder(
 
       const result = draftOrder(cart, locked);
       if (!result.ok) {
-        throw new CheckoutRefusal(result.messages, result.reason === "bag" ? "bag" : "other");
+        throw new CheckoutRefusal(
+          result.messages,
+          result.reason === "bag" ? "bag" : "other",
+        );
       }
       const { draft } = result;
 
       // `updated_at` is left alone: it versions admin edits to the product's
       // details, and a checkout must not make an open edit look stale.
-      const taken: { productId: number; quantity: number; quantityAfter: number }[] = [];
+      const taken: {
+        productId: number;
+        quantity: number;
+        quantityAfter: number;
+      }[] = [];
       for (const [productId, quantity] of draft.reservations) {
         const [row] = await tx
           .update(products)
           .set({ stockQuantity: sql`${products.stockQuantity} - ${quantity}` })
-          .where(and(eq(products.id, productId), gte(products.stockQuantity, quantity)))
+          .where(
+            and(
+              eq(products.id, productId),
+              gte(products.stockQuantity, quantity),
+            ),
+          )
           .returning({ quantityAfter: products.stockQuantity });
         // Unreachable while the rows are locked; kept as a hard stop.
         if (!row) {
-          throw new CheckoutRefusal(["An item in your bag just sold out."], "bag");
+          throw new CheckoutRefusal(
+            ["An item in your bag just sold out."],
+            "bag",
+          );
         }
         taken.push({ productId, quantity, ...row });
       }
@@ -137,9 +157,9 @@ export async function reserveOrder(
         email: user.email,
         expiresAt,
       });
-      await tx.insert(orderItems).values(
-        draft.lines.map((line) => ({ orderId: id, ...line })),
-      );
+      await tx
+        .insert(orderItems)
+        .values(draft.lines.map((line) => ({ orderId: id, ...line })));
       await tx.insert(stockMovements).values(
         taken.map(({ productId, quantity, quantityAfter }) => ({
           productId,
@@ -217,9 +237,14 @@ export async function releaseInTx(
   const byProduct = new Map<number, number>();
   for (const item of items) {
     if (item.productId === null) continue; // product deleted since
-    byProduct.set(item.productId, (byProduct.get(item.productId) ?? 0) + item.quantity);
+    byProduct.set(
+      item.productId,
+      (byProduct.get(item.productId) ?? 0) + item.quantity,
+    );
   }
-  for (const [productId, quantity] of [...byProduct].sort(([a], [b]) => a - b)) {
+  for (const [productId, quantity] of [...byProduct].sort(
+    ([a], [b]) => a - b,
+  )) {
     const [row] = await tx
       .update(products)
       .set({ stockQuantity: sql`${products.stockQuantity} + ${quantity}` })
@@ -242,7 +267,9 @@ export async function releaseInTx(
  * Opens the Stripe Checkout Session for a reserved order and records its id.
  * If Stripe can't open it, the reservation is undone before rethrowing.
  */
-export async function openCheckoutSession(order: ReservedOrder): Promise<string> {
+export async function openCheckoutSession(
+  order: ReservedOrder,
+): Promise<string> {
   let stripe: Stripe;
   let session: Stripe.Checkout.Session;
   try {
@@ -257,7 +284,9 @@ export async function openCheckoutSession(order: ReservedOrder): Promise<string>
         metadata: { order_id: order.id },
         payment_intent_data: { metadata: { order_id: order.id } },
         customer_email: order.email,
-        shipping_address_collection: { allowed_countries: [...SHIPPING_COUNTRIES] },
+        shipping_address_collection: {
+          allowed_countries: [...SHIPPING_COUNTRIES],
+        },
         shipping_options: [
           {
             shipping_rate_data: {
@@ -345,12 +374,16 @@ type OpenOrder = {
 const SESSIONLESS_ABANDONED_MS = 5 * 60 * 1000;
 
 /** Stripe's `payment_status`, or null for a value this code doesn't know. */
-export const knownPaymentStatus = (value: string): StripePaymentStatus | null =>
+export const knownPaymentStatus = (
+  value: string,
+): StripePaymentStatus | null =>
   (stripePaymentStatuses as readonly string[]).includes(value)
     ? (value as StripePaymentStatus)
     : null;
 
-export const paymentIntentId = (session: Stripe.Checkout.Session): string | null =>
+export const paymentIntentId = (
+  session: Stripe.Checkout.Session,
+): string | null =>
   typeof session.payment_intent === "string"
     ? session.payment_intent
     : (session.payment_intent?.id ?? null);
@@ -377,7 +410,12 @@ export async function recordCompletedSession(
   if (!matches) {
     // Same wording as the webhook's, so one log search finds every order
     // flagged for review (see /admin/stock).
-    console.error("[checkout] order needs review", order.id, "completed session does not match order", session.id);
+    console.error(
+      "[checkout] order needs review",
+      order.id,
+      "completed session does not match order",
+      session.id,
+    );
   }
 
   await db
@@ -414,14 +452,21 @@ export async function closeCheckout(
   const stripe = getStripe();
   let session: Stripe.Checkout.Session;
   try {
-    session = await stripe.checkout.sessions.expire(order.stripeCheckoutSessionId);
+    session = await stripe.checkout.sessions.expire(
+      order.stripeCheckoutSessionId,
+    );
   } catch {
     // Already expired or completed: ask Stripe which.
-    session = await stripe.checkout.sessions.retrieve(order.stripeCheckoutSessionId);
+    session = await stripe.checkout.sessions.retrieve(
+      order.stripeCheckoutSessionId,
+    );
   }
 
   if (session.status === "expired") {
-    return { outcome: "released", slugs: await releaseOrder(order.id, "cancelled") };
+    return {
+      outcome: "released",
+      slugs: await releaseOrder(order.id, "cancelled"),
+    };
   }
   if (session.status === "complete") {
     await recordCompletedSession(order, session);
@@ -465,7 +510,11 @@ export async function closePendingCheckouts(
 /** The items of an order, as cart lines. */
 export async function orderLines(orderId: string): Promise<CartLine[]> {
   return db
-    .select({ slug: orderItems.slug, size: orderItems.size, quantity: orderItems.quantity })
+    .select({
+      slug: orderItems.slug,
+      size: orderItems.size,
+      quantity: orderItems.quantity,
+    })
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId));
 }
@@ -492,14 +541,21 @@ export async function findRecentPurchaseInCart(
     orderBy: desc(orders.createdAt),
     limit: 5,
   });
-  return recent.find((order) => order.id !== except && cartContains(cart, order.items))?.id ?? null;
+  return (
+    recent.find(
+      (order) => order.id !== except && cartContains(cart, order.items),
+    )?.id ?? null
+  );
 }
 
 /** This user's order behind a Stripe session id, or undefined. */
 export const findOrderBySession = (userId: string, sessionId: string) =>
   db.query.orders.findFirst({
     columns: { ...openOrderColumns, status: true },
-    where: and(eq(orders.userId, userId), eq(orders.stripeCheckoutSessionId, sessionId)),
+    where: and(
+      eq(orders.userId, userId),
+      eq(orders.stripeCheckoutSessionId, sessionId),
+    ),
   });
 
 /** This user's order by id, or undefined. */
