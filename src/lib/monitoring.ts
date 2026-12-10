@@ -276,14 +276,23 @@ const stringProp = (value: object, key: string): string | undefined => {
 /**
  * Reduce a thrown value to its name, message and stack, plus a Stripe error's
  * type, code and request id. Never the raw object, which may hold a whole
- * Stripe session or request.
+ * Stripe session or request. A failed query's params are redacted from the
+ * message and from the stack's first line.
  */
 export function describeError(error: unknown): ErrorSummary {
   if (!(error instanceof Error)) {
     return { name: "NonError", message: String(error) };
   }
-  const summary: ErrorSummary = { name: error.name, message: error.message };
-  if (error.stack) summary.stack = error.stack;
+  const message = redactErrorMessage(error.message);
+  const summary: ErrorSummary = { name: error.name, message };
+  if (error.stack) {
+    // The stack's first lines repeat the message: keep only the frames and
+    // put the redacted message in front of them.
+    const frames = error.stack.indexOf("\n    at ");
+    if (frames !== -1) {
+      summary.stack = `${error.name}: ${message}${error.stack.slice(frames)}`;
+    }
+  }
   const type = stringProp(error, "type");
   if (type?.startsWith("Stripe")) {
     summary.type = type;

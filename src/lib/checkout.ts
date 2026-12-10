@@ -35,6 +35,7 @@ import {
   toStripeLineItems,
   type LockedProduct,
 } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 import type { SessionUser } from "@/lib/session";
 import { appOrigin, getStripe } from "@/lib/stripe";
 
@@ -316,10 +317,10 @@ export async function openCheckoutSession(
     currency: session.currency,
   };
   if (!session.url || !sessionMatchesOrder(facts, order)) {
-    console.error("[checkout] session does not match order", order.id, facts);
+    // Thrown, not logged: the caller logs it once as checkout.start_failed.
     await stripe.checkout.sessions.expire(session.id).catch(() => {});
     await releaseOrder(order.id, "cancelled");
-    throw new Error("Checkout Session did not match the order");
+    throw new Error(`Checkout Session did not match order ${order.id}`);
   }
 
   let saved: { id: string }[];
@@ -408,13 +409,17 @@ export async function recordCompletedSession(
     order,
   );
   if (!matches) {
-    // Same wording as the webhook's, so one log search finds every order
-    // flagged for review (see /admin/stock).
-    console.error(
-      "[checkout] order needs review",
-      order.id,
-      "completed session does not match order",
-      session.id,
+    // Same event as the webhook's, so one search finds every order flagged
+    // for review (see /admin/stock).
+    log.error(
+      "order.needs_review",
+      {
+        orderId: order.id,
+        reason: "completed session does not match order",
+        sessionId: session.id,
+      },
+      undefined,
+      { fingerprint: [order.id] },
     );
   }
 

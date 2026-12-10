@@ -40,11 +40,28 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 ### Value sourcing
 - [x] reference code: when the error page shows one, it equals the event's `digest` tag; a browser side throw and the `/verify-both` crash show no reference line → AC-2, AC-4
 - [x] `release`: equals `VERCEL_GIT_COMMIT_SHA` of the deploy, on both a server and a browser event; a new push changes it → AC-4, AC-5
-- [ ] `environment`: `preview` on the preview; `production` after merge → AC-4, AC-9
+- [x] `environment`: `preview` on the preview; `production` after merge → AC-4, AC-9
 - [x] enabled flag: unset the Preview DSN and redeploy → site works, no events, build passes → AC-6
 - [x] `routeType`: `render` for the page throw; a throwing route handler gives `route` → AC-4
 - [x] user id: a render error event carries no user id → AC-11
 
+## PR B: the allowlist logger
+
+### UI / manual
+- [x] On the PR's preview, send a webhook event with no order id: `stripe trigger checkout.session.completed` with the Stripe CLI pointed at the preview's endpoint → Vercel runtime logs show one JSON line `{"level":"warn","event":"stripe_webhook.no_order_id","eventId":"evt_…","eventType":"checkout.session.completed"}` and nothing else for that request → AC-10
+- [x] In Sentry, that request gives one `warning` message titled `stripe_webhook.no_order_id`, tagged `event: stripe_webhook.no_order_id` and `environment: preview`, with only `eventId` and `eventType` as extras → AC-10
+- [x] Open that event's JSON in Sentry → no email, name, address, cookie, header value or query value; no whole Stripe object → AC-11
+- [x] On `/admin/stock`, the "under review" note names the event `order.needs_review` → AC-10
+
+### Commands
+- [x] `grep -rnE "console\.(log|info|warn|error|debug|trace)\s*\(" src | grep -v "^src/db/" | grep -v "^src/lib/log.ts"` → prints nothing → AC-10
+- [x] `npm run test -- tests/log.test.ts tests/log-guard.test.ts tests/monitoring.test.ts` → pass (JSON line shape, allowlist, error reduction with query params redacted, Sentry forwarding, never throws, guard) → AC-10, AC-11
+
+### Value sourcing
+- [x] `event` tag: equals the first argument of the `log.warn` / `log.error` call (check `stripe_webhook.no_order_id` above) → AC-10
+- [x] fields: only allowlisted keys reach the line and the extras; an error appears only as `{ name, message, stack }` (plus a Stripe error's `type`, `code`, `requestId`) → AC-10, AC-11 (the field part was seen on the preview; the error part was accepted on `tests/log.test.ts`, since no safe input makes the preview log a real error)
+
 ## Acceptance-criteria coverage
 - AC-1: not found steps · AC-2: error page and retry steps · AC-3: root layout throw · AC-4: digest search and release · AC-5: tunnel, maps not served, no replay or tracing · AC-6: local dev, missing DSN, missing token · AC-9: environment `preview` · AC-11: event JSON check and unit tests · AC-12: no events for `notFound()` and redirect
-- AC-7, AC-8, AC-10, AC-13, AC-14: PR B and PR C, steps added when those land
+- AC-10: PR B logger steps, grep and guard test · AC-11: PR B event JSON check and redaction tests
+- AC-7, AC-8, AC-13, AC-14: PR C, steps added when it lands

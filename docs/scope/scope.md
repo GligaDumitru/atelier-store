@@ -95,7 +95,7 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
 - [x] Design it (spec): `/architect error pages & monitoring`
 - [ ] Build it: `/develop error pages & monitoring`
   - [x] Owner step: free Sentry account, project, token and Vercel variables (AC-4, AC-5, AC-6)
-  - [ ] PR A: Sentry SDK, tunnel and source maps, scrubber, and the not found, error and global error pages (AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-9, AC-11, AC-12)
+  - [x] PR A: Sentry SDK, tunnel and source maps, scrubber, and the not found, error and global error pages (AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-9, AC-11, AC-12)
   - [ ] PR B: allowlist logger, every `console` call moved to it, guard test (AC-10, AC-11)
   - [ ] Free plan gate, then PR C: `needs_review` and webhook failure alerts, alert rules, uptime monitor, runbook section (AC-7, AC-8, AC-9, AC-13, AC-14)
 - [ ] Verify it: `/check verify error pages & monitoring`

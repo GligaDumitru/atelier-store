@@ -266,6 +266,19 @@ describe("describeError", () => {
     expect(JSON.stringify(summary)).not.toContain("Bearer");
   });
 
+  it("redacts a failed query's params from the message and the stack", () => {
+    const summary = describeError(queryError);
+    expect(summary.message).toBe(
+      'Failed query: select "id" from "user" where "email" = $1 and "city" = $2\nparams: [redacted]',
+    );
+    expect(summary.stack).toMatch(
+      /^Error: Failed query: .*\nparams: \[redacted\]\n {4}at /,
+    );
+    const text = JSON.stringify(summary);
+    expect(text).not.toContain("shopper@example.com");
+    expect(text).not.toContain("Berlin");
+  });
+
   it("describes a thrown non error", () => {
     expect(describeError("nope")).toEqual({
       name: "NonError",

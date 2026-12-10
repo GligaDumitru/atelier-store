@@ -12,6 +12,7 @@ import { revalidateTag } from "next/cache";
 import Stripe from "stripe";
 import { isHandledEvent, type HandledEvent } from "@/lib/checkout-core";
 import { applyCheckoutEvent } from "@/lib/checkout-webhook";
+import { log } from "@/lib/log";
 import { getStripe } from "@/lib/stripe";
 
 const json = (status: number, body: Record<string, unknown>) =>
@@ -20,7 +21,12 @@ const json = (status: number, body: Record<string, unknown>) =>
 export async function POST(request: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!secret) {
-    console.error("[stripe-webhook] STRIPE_WEBHOOK_SECRET is not set");
+    log.error(
+      "stripe_webhook.failed",
+      { reason: "secret_missing" },
+      undefined,
+      { fingerprint: ["unverified"] },
+    );
     return json(500, { error: "not configured" });
   }
 
@@ -31,7 +37,12 @@ export async function POST(request: Request) {
   try {
     stripe = getStripe();
   } catch (error) {
-    console.error("[stripe-webhook] Stripe client unavailable", error);
+    log.error(
+      "stripe_webhook.failed",
+      { reason: "client_unavailable" },
+      error,
+      { fingerprint: ["unverified"] },
+    );
     return json(500, { error: "not configured" });
   }
 
@@ -44,7 +55,9 @@ export async function POST(request: Request) {
     if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
       return json(400, { error: "invalid signature" });
     }
-    console.error("[stripe-webhook] could not verify event", error);
+    log.error("stripe_webhook.failed", { reason: "verify_failed" }, error, {
+      fingerprint: ["unverified"],
+    });
     return json(500, { error: "verification failed" });
   }
 
@@ -60,11 +73,11 @@ export async function POST(request: Request) {
     if (result.slugs.length > 0) revalidateTag("products", { expire: 0 });
     return json(200, { received: true, outcome: result.outcome });
   } catch (error) {
-    console.error(
-      "[stripe-webhook] failed to apply",
-      event.id,
-      event.type,
+    log.error(
+      "stripe_webhook.failed",
+      { reason: "apply_failed", eventId: event.id, eventType: event.type },
       error,
+      { fingerprint: [event.type] },
     );
     return json(500, { error: "processing failed" });
   }
