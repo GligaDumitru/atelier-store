@@ -154,3 +154,29 @@ describe("auth startup", () => {
     ]);
   });
 });
+
+describe("auth logger", () => {
+  it("sends Better Auth's messages through the allowlist logger, never the raw error", async () => {
+    setAddressEnv({
+      BETTER_AUTH_URL: "https://atelier-store.gligadumitru.com",
+    });
+    const writes: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      writes.push(args.map(String).join(" "));
+    });
+    const { auth } = await import("@/lib/auth");
+    const token = "PsSwCWTdN6ndOCCd3fL0o8slP5Ev6nJF";
+
+    auth.options.logger?.log?.(
+      "error",
+      "INTERNAL_SERVER_ERROR",
+      new Error(`Failed query: select 1\nparams: ${token}`),
+    );
+    await vi.dynamicImportSettled();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toContain('"event":"auth.error"');
+    expect(writes[0]).not.toContain(token);
+    vi.restoreAllMocks();
+  });
+});

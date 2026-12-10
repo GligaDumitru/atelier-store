@@ -2,7 +2,9 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import {
   describeError,
+  isAbortedRenderError,
   pickFields,
+  redactErrorMessage,
   type ErrorSummary,
   type LogFields,
 } from "@/lib/monitoring";
@@ -120,3 +122,28 @@ export const log = {
     }
   },
 };
+
+/**
+ * Better Auth's `logger.log` option. Its default logger prints whole error
+ * objects, and a failed session query's Drizzle error lists the query params,
+ * which include the session token. Here its messages go through `log`
+ * instead: the message becomes `reason`, other arguments are dropped, and an
+ * error is reduced (params redacted). Next's aborted render signal is not a
+ * failure (that pass is thrown away), so it is not logged at all.
+ */
+export function logAuthMessage(
+  level: "debug" | "info" | "warn" | "error",
+  message: string,
+  ...args: unknown[]
+): void {
+  try {
+    const error = args.find((arg) => arg instanceof Error);
+    if (error !== undefined && isAbortedRenderError(error)) return;
+    const fields = { reason: redactErrorMessage(String(message)) };
+    if (level === "error") write("error", "auth.error", fields, error);
+    else if (level === "warn") write("warn", "auth.warning", fields, error);
+    else write("info", "auth.info", fields);
+  } catch {
+    // Never let logging break the caller.
+  }
+}

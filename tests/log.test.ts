@@ -3,7 +3,7 @@
 // and never a throw (AC-10, AC-11).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { log } from "@/lib/log";
+import { log, logAuthMessage } from "@/lib/log";
 
 const sentry = vi.hoisted(() => {
   const scope = {
@@ -178,5 +178,144 @@ describe("log", () => {
     expect(sentry.flush).toHaveBeenCalledWith(2000);
     sentry.flush.mockRejectedValueOnce(new Error("sentry down"));
     await expect(log.flush(2000)).resolves.toBeUndefined();
+  });
+});
+
+// Better Auth's own messages (its `logger.log` option). A session lookup cut
+// off by Next's thrown away render pass used to print the whole Drizzle error,
+// session token included, on every signed in page view.
+describe("logAuthMessage", () => {
+  const TOKEN = "PsSwCWTdN6ndOCCd3fL0o8slP5Ev6nJF";
+
+  // The chain seen in production: Drizzle's query error wraps Neon's error,
+  // which carries Next's aborted render signal as `sourceError`.
+  const sessionQueryError = (sourceError: unknown) => {
+    const neon = Object.assign(new Error("Error connecting to database"), {
+      name: "NeonDbError",
+      sourceError,
+    });
+    return new Error(
+      `Failed query: select "id", "token" from "session" where "session"."token" = $1\nparams: ${TOKEN}`,
+      { cause: neon },
+    );
+  };
+  const abortedRender = Object.assign(
+    new Error(
+      "During prerendering, fetch() rejects when the prerender is complete.",
+    ),
+    { digest: "HANGING_PROMISE_REJECTION" },
+  );
+
+  it("drops Next's aborted render signal, wherever it sits in the chain", () => {
+    logAuthMessage(
+      "error",
+      "INTERNAL_SERVER_ERROR",
+      sessionQueryError(abortedRender),
+    );
+    logAuthMessage("error", "INTERNAL_SERVER_ERROR", abortedRender);
+    expect(lines.error).toEqual([]);
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("logs any other error as auth.error with the params redacted", () => {
+    logAuthMessage(
+      "error",
+      "INTERNAL_SERVER_ERROR",
+      sessionQueryError(new Error("connection refused")),
+    );
+    expect(lines.error).toHaveLength(1);
+    expect(lines.error[0]).not.toContain(TOKEN);
+    const line = parse(lines.error[0]);
+    expect(line).toMatchObject({
+      level: "error",
+      event: "auth.error",
+      reason: "INTERNAL_SERVER_ERROR",
+    });
+    expect(line.error.message).toContain("params: [redacted]");
+    expect(sentry.scope.setTag).toHaveBeenCalledWith("event", "auth.error");
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps only the message of a warning, never its other arguments", () => {
+    logAuthMessage("warn", "secret should be at least 32 characters", {
+      token: TOKEN,
+    });
+    expect(lines.warn).toHaveLength(1);
+    expect(parse(lines.warn[0])).toEqual({
+      level: "warn",
+      event: "auth.warning",
+      reason: "secret should be at least 32 characters",
+    });
+  });
+
+  it("redacts query params even when they are in the message itself", () => {
+    logAuthMessage("error", `Failed query: select 1\nparams: ${TOKEN}`);
+    expect(lines.error[0]).not.toContain(TOKEN);
+  });
+
+  it("drops the aborted render signal at warn level too", () => {
+    logAuthMessage("warn", "session lookup failed", abortedRender);
+    expect(lines.warn).toEqual([]);
+    expect(sentry.withScope).not.toHaveBeenCalled();
+  });
+
+  it("reduces an error attached to a warning, params redacted", () => {
+    logAuthMessage(
+      "warn",
+      "session lookup failed",
+      sessionQueryError(new Error("timeout")),
+    );
+    expect(lines.warn).toHaveLength(1);
+    expect(lines.warn[0]).not.toContain(TOKEN);
+    const line = parse(lines.warn[0]);
+    expect(line).toMatchObject({
+      level: "warn",
+      event: "auth.warning",
+      reason: "session lookup failed",
+    });
+    expect(line.error.message).toContain("params: [redacted]");
+  });
+
+  it("finds the error among other arguments and drops the rest", () => {
+    logAuthMessage(
+      "error",
+      "INTERNAL_SERVER_ERROR",
+      { token: TOKEN },
+      `cookie=${TOKEN}`,
+      new Error("boom"),
+    );
+    expect(lines.error).toHaveLength(1);
+    expect(lines.error[0]).not.toContain(TOKEN);
+    expect(parse(lines.error[0]).error.message).toBe("boom");
+  });
+
+  it("reports an error message with no Error attached as a Sentry message", () => {
+    logAuthMessage("error", "INTERNAL_SERVER_ERROR");
+    expect(parse(lines.error[0])).toEqual({
+      level: "error",
+      event: "auth.error",
+      reason: "INTERNAL_SERVER_ERROR",
+    });
+    expect(sentry.captureMessage).toHaveBeenCalledWith("auth.error", "error");
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("never throws, even when the message cannot be turned into a string", () => {
+    const hostile = {
+      toString() {
+        throw new Error("no");
+      },
+    } as unknown as string;
+    expect(() => logAuthMessage("error", hostile)).not.toThrow();
+  });
+
+  it("writes info and debug as info lines, not sent to Sentry", () => {
+    logAuthMessage("info", "migrated");
+    logAuthMessage("debug", "detail");
+    expect(lines.info.map(parse).map((l) => l.event)).toEqual([
+      "auth.info",
+      "auth.info",
+    ]);
+    expect(sentry.withScope).not.toHaveBeenCalled();
   });
 });

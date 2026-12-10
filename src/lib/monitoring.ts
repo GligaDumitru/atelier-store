@@ -62,6 +62,32 @@ export function isControlFlowDigest(digest: unknown): boolean {
   );
 }
 
+/**
+ * Next's signal that a render pass it will throw away has finished: with
+ * Cache Components, I/O still running when that pass ends (an uncached
+ * `fetch`, such as a Neon HTTP query) rejects with this digest. React
+ * normally swallows it; a library that catches it first sees an error.
+ */
+const ABORTED_RENDER_DIGEST = "HANGING_PROMISE_REJECTION";
+
+/**
+ * True when `error`, or anything it wraps through `cause` (Drizzle) or
+ * `sourceError` (Neon's `NeonDbError`), is Next's aborted render signal.
+ */
+export function isAbortedRenderError(error: unknown, depth = 0): boolean {
+  if (typeof error !== "object" || error === null || depth > 5) return false;
+  const { digest, cause, sourceError } = error as {
+    digest?: unknown;
+    cause?: unknown;
+    sourceError?: unknown;
+  };
+  return (
+    digest === ABORTED_RENDER_DIGEST ||
+    isAbortedRenderError(cause, depth + 1) ||
+    isAbortedRenderError(sourceError, depth + 1)
+  );
+}
+
 /** Headers that carry a secret, a session or the visitor's IP address. */
 const DROPPED_HEADERS = new Set([
   "authorization",

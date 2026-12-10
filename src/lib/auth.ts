@@ -58,6 +58,18 @@ export const auth = betterAuth({
   // and builds its trusted-origin list from that.
   baseURL: appUrl,
   trustedOrigins,
+  // Better Auth's default logger prints whole error objects, and a failed
+  // session query lists its params, the session token among them. Its
+  // messages go through the allowlist logger instead (spec 0003, AC-10/11).
+  // Loaded on first use, not imported: `log` is `server-only`, and the
+  // `npx auth generate` CLI loads this file outside Next.
+  logger: {
+    log: (level, message, ...args) => {
+      void import("@/lib/log")
+        .then(({ logAuthMessage }) => logAuthMessage(level, message, ...args))
+        .catch(() => {});
+    },
+  },
   user: {
     additionalFields: {
       // Authorization role. `input: false` keeps it out of the sign-up and
