@@ -8,7 +8,12 @@ import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { formatPrice } from "@/lib/catalogue";
 import { requireOwnOrder } from "@/lib/order-access";
 import { orderStatusCopy, type OrderLine } from "@/lib/orders";
-import { addressLines, orderNumber, orderProgress } from "@/lib/orders-core";
+import {
+  addressLines,
+  orderNumber,
+  orderProgress,
+  type ProgressStep,
+} from "@/lib/orders-core";
 
 export const metadata: Metadata = {
   title: "Your order — Atelier Store",
@@ -19,6 +24,13 @@ type Params = PageProps<"/account/orders/[id]">["params"];
 
 const longDate = (date: Date) =>
   new Intl.DateTimeFormat("en-US", { dateStyle: "long" }).format(date);
+
+/** Spoken before each progress step, since its state is only shown visually. */
+const stepPrefix: Record<ProgressStep["state"], string> = {
+  done: "Completed: ",
+  current: "In progress: ",
+  upcoming: "Not reached: ",
+};
 
 const units = (count: number) => `${count} ${count === 1 ? "item" : "items"}`;
 
@@ -38,13 +50,7 @@ function Progress({ status }: { status: Parameters<typeof orderProgress>[0] }) {
             step.state === "upcoming" ? "border-line text-muted" : "border-ink"
           } ${step.state === "current" ? "font-medium" : ""}`}
         >
-          <span className="sr-only">
-            {step.state === "done"
-              ? "Completed: "
-              : step.state === "current"
-                ? "In progress: "
-                : "Not reached: "}
-          </span>
+          <span className="sr-only">{stepPrefix[step.state]}</span>
           {step.label}
         </li>
       ))}

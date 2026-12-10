@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ProductTile } from "@/components/product-tile";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
-import { getNewArrivals } from "@/lib/catalogue";
+import { getNewArrivals, pieceCount } from "@/lib/catalogue";
 
 export const metadata: Metadata = {
   title: "New Arrivals — Atelier Store",
@@ -12,7 +12,6 @@ export const metadata: Metadata = {
 
 export default async function NewArrivalsPage() {
   const products = await getNewArrivals();
-  const count = `${products.length} ${products.length === 1 ? "piece" : "pieces"}`;
 
   return (
     <>
@@ -48,7 +47,9 @@ export default async function NewArrivalsPage() {
 
           {products.length > 0 ? (
             <>
-              <p className="rule-strong pt-4 text-xs text-muted">{count}</p>
+              <p className="rule-strong pt-4 text-xs text-muted">
+                {pieceCount(products.length)}
+              </p>
               <ul className="product-grid mt-6">
                 {products.map((product) => (
                   <ProductTile key={product.slug} product={product} />

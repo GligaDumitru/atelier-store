@@ -26,12 +26,13 @@ import { getStripe } from "@/lib/stripe";
 const json = (status: number, body: Record<string, unknown>) =>
   Response.json(body, { status });
 
+const FLUSH_MS = 2000;
+
 /** Waits for queued reports, so Vercel doesn't freeze the function first. */
 const reply = async (status: number, body: Record<string, unknown>) => {
   await log.flush(FLUSH_MS);
   return json(status, body);
 };
-const FLUSH_MS = 2000;
 
 /** The order a verified event names, if it carries a valid one. */
 const orderIdOf = (event: Stripe.Event): string | undefined => {

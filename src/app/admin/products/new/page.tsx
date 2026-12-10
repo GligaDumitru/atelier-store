@@ -5,14 +5,14 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { ProductForm } from "@/components/admin/product-form";
 import { ShellSkeleton } from "@/components/page-shell";
 import { listCategoryOptions } from "@/lib/admin";
-import { productFields } from "@/lib/admin-core";
+import { productFields, type ProductField } from "@/lib/admin-core";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "New product" };
 
 const empty = Object.fromEntries(
   productFields.map((field) => [field, ""]),
-) as Record<(typeof productFields)[number], string>;
+) as Record<ProductField, string>;
 
 async function NewProduct() {
   await requireAdmin("/admin/products/new");

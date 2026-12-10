@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/site-header";
 import {
   getNewArrivals,
   isSearchSort,
+  pieceCount,
   searchProducts,
   searchSorts,
   toSearchTerms,
@@ -40,9 +41,6 @@ function searchHref(params: {
   if (params.department) search.set("department", params.department);
   return `/search?${search}`;
 }
-
-const pieces = (count: number) =>
-  `${count} ${count === 1 ? "piece" : "pieces"}`;
 
 function ResultsSkeleton() {
   return (
@@ -221,7 +219,7 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
       </div>
 
       <p className="rule-strong pt-4 text-xs text-muted" role="status">
-        {pieces(matchCount)} for <span className="text-ink">“{query}”</span>
+        {pieceCount(matchCount)} for <span className="text-ink">“{query}”</span>
         {products.length < matchCount &&
           `, showing the first ${products.length}`}
       </p>

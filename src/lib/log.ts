@@ -46,6 +46,16 @@ const WRITERS = {
   error: (line: string) => console.error(line),
 } satisfies Record<Level, (line: string) => void>;
 
+function fingerprintOf(
+  event: string,
+  isException: boolean,
+  options: ReportOptions | undefined,
+): string[] {
+  if (options?.fingerprint) return [event, ...options.fingerprint];
+  if (isException) return ["{{ default }}", event];
+  return [event];
+}
+
 function report(
   level: Exclude<Level, "info">,
   event: string,
@@ -56,13 +66,7 @@ function report(
   const isException = level === "error" && error !== undefined;
   Sentry.withScope((scope) => {
     scope.setTag("event", event);
-    scope.setFingerprint(
-      options?.fingerprint
-        ? [event, ...options.fingerprint]
-        : isException
-          ? ["{{ default }}", event]
-          : [event],
-    );
+    scope.setFingerprint(fingerprintOf(event, isException, options));
     scope.setExtras(fields);
     if (isException) {
       Sentry.captureException(error);

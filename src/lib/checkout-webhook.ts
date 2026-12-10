@@ -17,6 +17,7 @@ import {
   knownPaymentStatus,
   paymentIntentId,
   releaseInTx,
+  sessionFacts,
 } from "@/lib/checkout";
 import {
   isOrderId,
@@ -117,20 +118,22 @@ export async function applyCheckoutEvent(
     }
 
     const facts = {
-      clientReferenceId: session.client_reference_id,
-      amountTotal: session.amount_total,
-      currency: session.currency,
+      ...sessionFacts(session),
       paymentStatus: session.payment_status,
       paymentIntentId: paymentIntentId(session),
     };
     let transition = planTransition(event.type, order.status, facts, order);
 
+    /** The order's own session, as opposed to an earlier, replaced one. */
+    const ownSession =
+      !order.stripeCheckoutSessionId ||
+      order.stripeCheckoutSessionId === session.id;
+
     // A session other than the one recorded on the order (e.g. one replaced
     // by a newer checkout) may only end quietly; money arriving on it is
     // flagged, never counted as this order's payment.
     if (
-      order.stripeCheckoutSessionId &&
-      order.stripeCheckoutSessionId !== session.id &&
+      !ownSession &&
       transition.kind !== "none" &&
       transition.kind !== "review"
     ) {
@@ -161,10 +164,6 @@ export async function applyCheckoutEvent(
       shipping: shipping ?? undefined,
       updatedAt: now,
     };
-    /** The order's own session, as opposed to an earlier, replaced one. */
-    const ownSession =
-      !order.stripeCheckoutSessionId ||
-      order.stripeCheckoutSessionId === session.id;
 
     switch (transition.kind) {
       case "none":

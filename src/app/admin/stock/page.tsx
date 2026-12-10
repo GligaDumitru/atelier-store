@@ -8,6 +8,7 @@ import { listStock } from "@/lib/admin";
 import {
   parseProductQuery,
   parseStockFilter,
+  PRODUCT_LIMITS,
   type StockFilter,
 } from "@/lib/admin-core";
 import { parseOrderPage } from "@/lib/orders-core";
@@ -90,7 +91,7 @@ async function AdminStock({ searchParams }: PageProps<"/admin/stock">) {
                 name="q"
                 type="search"
                 defaultValue={q}
-                maxLength={80}
+                maxLength={PRODUCT_LIMITS.query}
                 className="field__input"
               />
             </div>

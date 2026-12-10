@@ -2,7 +2,11 @@
 // Server actions run every submitted field through these before anything
 // touches the database: form data is untrusted even from an admin's browser.
 
-import { MAX_SIZE_LENGTH, MAX_SLUG_LENGTH } from "@/lib/cart-core";
+import {
+  MAX_SIZE_LENGTH,
+  MAX_SLUG_LENGTH,
+  SLUG_PATTERN,
+} from "@/lib/cart-core";
 
 export const PRODUCT_LIMITS = {
   name: 120,
@@ -22,8 +26,6 @@ export const PRODUCT_LIMITS = {
   query: 80,
 } as const;
 
-/** Lower-case words joined by single hyphens, e.g. "woven-leather-tote". */
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Where product images may live; matches `images.remotePatterns` in next.config.ts. */
 const IMAGE_HOST = "images.unsplash.com";
 
@@ -320,12 +322,7 @@ export function parseStockChange(
   };
 }
 
-export const stockFilterValues = [
-  "all",
-  "sold-out",
-  "low",
-  "in-stock",
-] as const;
+const stockFilterValues = ["all", "sold-out", "low", "in-stock"] as const;
 export type StockFilter = (typeof stockFilterValues)[number];
 
 /** `?stock=` on the stock list; anything unknown means "all". */
