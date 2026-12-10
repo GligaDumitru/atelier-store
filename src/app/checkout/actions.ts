@@ -5,9 +5,9 @@
 // The bag comes from the cart cookie (untrusted, only slugs, sizes and
 // quantities) and every price, total and stock figure from PostgreSQL. The
 // form sends one thing — the id of a paid order the shopper confirmed buying
-// the same items again after — which changes no price or quantity. Stock is checked twice: a
-// fresh read before anything is written, then again under row locks while it
-// is reserved.
+// the same items again after — which changes no price or quantity. Stock is
+// checked twice: a fresh read before anything is written, then again under
+// row locks while it is reserved.
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -108,7 +108,7 @@ export async function startCheckout(
   try {
     const view = reconcile(
       cart,
-      await getCartProducts(cart.lines.map((l) => l.slug)),
+      await getCartProducts(cart.lines.map((line) => line.slug)),
     );
     if (view.notices.length > 0 || view.lines.length === 0) {
       return updatedBag("Your bag has changed. Review it and try again.");

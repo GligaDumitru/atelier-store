@@ -34,6 +34,7 @@ import {
   SHIPPING_COUNTRIES,
   toStripeLineItems,
   type LockedProduct,
+  type SessionFacts,
 } from "@/lib/checkout-core";
 import { log } from "@/lib/log";
 import type { SessionUser } from "@/lib/session";
@@ -311,12 +312,7 @@ export async function openCheckoutSession(
     throw error;
   }
 
-  const facts = {
-    clientReferenceId: session.client_reference_id,
-    amountTotal: session.amount_total,
-    currency: session.currency,
-  };
-  if (!session.url || !sessionMatchesOrder(facts, order)) {
+  if (!session.url || !sessionMatchesOrder(sessionFacts(session), order)) {
     // Thrown, not logged: the caller logs it once as checkout.start_failed.
     await stripe.checkout.sessions.expire(session.id).catch(() => {});
     await releaseOrder(order.id, "cancelled");
@@ -383,6 +379,15 @@ export const knownPaymentStatus = (
     ? (value as StripePaymentStatus)
     : null;
 
+/** What `sessionMatchesOrder` checks, read from a Stripe session. */
+export const sessionFacts = (
+  session: Stripe.Checkout.Session,
+): SessionFacts => ({
+  clientReferenceId: session.client_reference_id,
+  amountTotal: session.amount_total,
+  currency: session.currency,
+});
+
 export const paymentIntentId = (
   session: Stripe.Checkout.Session,
 ): string | null =>
@@ -407,14 +412,7 @@ export async function recordCompletedSession(
 ): Promise<{ flagged: boolean }> {
   if (session.status !== "complete") return { flagged: false };
 
-  const matches = sessionMatchesOrder(
-    {
-      clientReferenceId: session.client_reference_id,
-      amountTotal: session.amount_total,
-      currency: session.currency,
-    },
-    order,
-  );
+  const matches = sessionMatchesOrder(sessionFacts(session), order);
   const updated = await db
     .update(orders)
     .set({
