@@ -50,7 +50,10 @@ export default async function Home() {
           </div>
         </section>
 
-        <section className="section container" aria-labelledby="collections-title">
+        <section
+          className="section container"
+          aria-labelledby="collections-title"
+        >
           <h2 id="collections-title" className="heading-caps">
             Featured collections
           </h2>
@@ -68,7 +71,7 @@ export default async function Home() {
                     />
                   </div>
                   <div className="flex flex-col gap-1 py-4">
-                    <span className="eyebrow uppercase text-muted">
+                    <span className="eyebrow text-muted uppercase">
                       {collection.eyebrow}
                     </span>
                     <span className="text-lg font-light group-hover:underline">
@@ -109,7 +112,7 @@ export default async function Home() {
               />
             </div>
             <div className="flex flex-col items-start justify-center gap-4 py-12 md:py-16 md:pl-12 lg:pl-20">
-              <p className="eyebrow uppercase text-muted">{edit.eyebrow}</p>
+              <p className="eyebrow text-muted uppercase">{edit.eyebrow}</p>
               <h2 id="edit-title" className="display font-display">
                 {edit.title}
               </h2>
@@ -121,7 +124,10 @@ export default async function Home() {
           </div>
         </section>
 
-        <section className="section container" aria-labelledby="bestsellers-title">
+        <section
+          className="section container"
+          aria-labelledby="bestsellers-title"
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="bestsellers-title" className="heading-caps">
               Bestsellers

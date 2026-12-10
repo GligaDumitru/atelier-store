@@ -15,7 +15,9 @@ import * as schema from "./schema";
 type Database = NeonDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
-export async function withTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
 

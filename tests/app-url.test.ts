@@ -92,7 +92,9 @@ describe("appOrigin (Stripe redirects and structured data)", () => {
   });
 
   it("keeps only the origin of an explicit address (covers: AC-4)", async () => {
-    setAddressEnv({ BETTER_AUTH_URL: "https://atelier-store.gligadumitru.com/some/path" });
+    setAddressEnv({
+      BETTER_AUTH_URL: "https://atelier-store.gligadumitru.com/some/path",
+    });
     const { appOrigin } = await import("@/lib/origin");
 
     expect(appOrigin()).toBe("https://atelier-store.gligadumitru.com");
@@ -102,7 +104,9 @@ describe("appOrigin (Stripe redirects and structured data)", () => {
     setAddressEnv({ VERCEL_ENV: "production", VERCEL_BRANCH_URL: branchUrl });
     const { appOrigin } = await import("@/lib/origin");
 
-    expect(() => appOrigin()).toThrow("BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL must be set");
+    expect(() => appOrigin()).toThrow(
+      "BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL must be set",
+    );
   });
 });
 
@@ -145,6 +149,8 @@ describe("auth startup", () => {
     });
     const { auth } = await import("@/lib/auth");
 
-    expect(auth.options.trustedOrigins).toEqual(["https://atelier-store.gligadumitru.com"]);
+    expect(auth.options.trustedOrigins).toEqual([
+      "https://atelier-store.gligadumitru.com",
+    ]);
   });
 });

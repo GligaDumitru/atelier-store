@@ -8,10 +8,10 @@ import { SiteHeader } from "@/components/site-header";
 import {
   getNewArrivals,
   isSearchSort,
-  type SearchSort,
   searchProducts,
   searchSorts,
   toSearchTerms,
+  type SearchSort,
 } from "@/lib/catalogue";
 import { searchSuggestions } from "@/lib/home-content";
 import { MAX_SEARCH_QUERY } from "@/lib/search-limits";
@@ -35,12 +35,14 @@ function searchHref(params: {
   department?: string;
 }) {
   const search = new URLSearchParams({ q: params.q });
-  if (params.sort && params.sort !== "relevance") search.set("sort", params.sort);
+  if (params.sort && params.sort !== "relevance")
+    search.set("sort", params.sort);
   if (params.department) search.set("department", params.department);
   return `/search?${search}`;
 }
 
-const pieces = (count: number) => `${count} ${count === 1 ? "piece" : "pieces"}`;
+const pieces = (count: number) =>
+  `${count} ${count === 1 ? "piece" : "pieces"}`;
 
 function ResultsSkeleton() {
   return (
@@ -79,7 +81,7 @@ async function SearchLanding() {
   return (
     <>
       <div className="flex flex-col gap-4">
-        <h2 className="eyebrow uppercase text-muted">Popular searches</h2>
+        <h2 className="eyebrow text-muted uppercase">Popular searches</h2>
         <SuggestionList />
       </div>
 
@@ -114,7 +116,9 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
     : "relevance";
   const rawDepartment = first(params.department);
   const department =
-    rawDepartment && /^[a-z0-9-]{1,100}$/.test(rawDepartment) ? rawDepartment : undefined;
+    rawDepartment && /^[a-z0-9-]{1,100}$/.test(rawDepartment)
+      ? rawDepartment
+      : undefined;
 
   if (toSearchTerms(query).length === 0) return <SearchLanding />;
 
@@ -168,7 +172,11 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
               {departments.map((facet) => (
                 <li key={facet.slug}>
                   <Link
-                    href={searchHref({ q: query, sort, department: facet.slug })}
+                    href={searchHref({
+                      q: query,
+                      sort,
+                      department: facet.slug,
+                    })}
                     className="link-nav"
                     aria-current={
                       facet.slug === activeDepartment ? "page" : undefined
@@ -213,9 +221,9 @@ async function Results({ searchParams }: { searchParams: SearchParams }) {
       </div>
 
       <p className="rule-strong pt-4 text-xs text-muted" role="status">
-        {pieces(matchCount)} for{" "}
-        <span className="text-ink">“{query}”</span>
-        {products.length < matchCount && `, showing the first ${products.length}`}
+        {pieces(matchCount)} for <span className="text-ink">“{query}”</span>
+        {products.length < matchCount &&
+          `, showing the first ${products.length}`}
       </p>
       <ul className="product-grid mt-6">
         {products.map((product) => (

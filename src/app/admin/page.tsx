@@ -30,7 +30,10 @@ async function AdminOverview() {
               </li>
             ))}
         </ul>
-        <section aria-labelledby="catalogue-title" className="flex flex-col gap-4">
+        <section
+          aria-labelledby="catalogue-title"
+          className="flex flex-col gap-4"
+        >
           <h2 id="catalogue-title" className="heading-caps">
             Catalogue cache
           </h2>

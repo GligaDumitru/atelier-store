@@ -6,7 +6,7 @@
 // can be bought as-is, so checkout never disagrees with what the shopper saw.
 
 import type { OrderStatus } from "@/db/schema";
-import { type Cart, type CartProduct, reconcile } from "@/lib/cart-core";
+import { reconcile, type Cart, type CartProduct } from "@/lib/cart-core";
 
 export const CURRENCY = "usd";
 /** Shipping is free in this release; kept explicit so totals stay honest. */
@@ -76,7 +76,8 @@ export function draftOrder(
   }
 
   const view = reconcile(cart, products);
-  if (view.notices.length > 0) return { ok: false, messages: view.notices, reason: "bag" };
+  if (view.notices.length > 0)
+    return { ok: false, messages: view.notices, reason: "bag" };
   if (view.lines.length === 0) {
     return { ok: false, messages: ["Your bag is empty."], reason: "bag" };
   }
@@ -85,7 +86,10 @@ export function draftOrder(
   const lines = view.lines.map((line): OrderLineDraft => {
     // reconcile only keeps lines whose product is in the map.
     const product = products.get(line.slug)!;
-    reservations.set(product.id, (reservations.get(product.id) ?? 0) + line.quantity);
+    reservations.set(
+      product.id,
+      (reservations.get(product.id) ?? 0) + line.quantity,
+    );
     return {
       productId: product.id,
       slug: product.slug,
@@ -97,7 +101,10 @@ export function draftOrder(
     };
   });
 
-  const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  const subtotalCents = lines.reduce(
+    (sum, line) => sum + line.lineTotalCents,
+    0,
+  );
   if (subtotalCents + SHIPPING_CENTS > MAX_ORDER_CENTS) {
     return {
       ok: false,
@@ -209,23 +216,34 @@ const RELEASED: Status[] = ["failed", "expired", "cancelled"];
 export function planTransition(
   event: HandledEvent,
   status: Status,
-  session: SessionFacts & { paymentStatus: string; paymentIntentId: string | null },
+  session: SessionFacts & {
+    paymentStatus: string;
+    paymentIntentId: string | null;
+  },
   order: { id: string; totalCents: number; currency: string },
 ): Transition {
-  const settled = session.paymentStatus === "paid" || session.paymentStatus === "no_payment_required";
+  const settled =
+    session.paymentStatus === "paid" ||
+    session.paymentStatus === "no_payment_required";
 
   switch (event) {
     case "checkout.session.expired":
-      return status === "pending" ? { kind: "release", to: "expired" } : { kind: "none" };
+      return status === "pending"
+        ? { kind: "release", to: "expired" }
+        : { kind: "none" };
 
     case "checkout.session.async_payment_failed":
-      return OPEN.includes(status) ? { kind: "release", to: "failed" } : { kind: "none" };
+      return OPEN.includes(status)
+        ? { kind: "release", to: "failed" }
+        : { kind: "none" };
 
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
-      if (status === "paid" || status === "needs_review") return { kind: "none" };
+      if (status === "paid" || status === "needs_review")
+        return { kind: "none" };
 
-      const payingNow = event === "checkout.session.async_payment_succeeded" || settled;
+      const payingNow =
+        event === "checkout.session.async_payment_succeeded" || settled;
       if (!sessionMatchesOrder(session, order)) {
         return { kind: "review", reason: "session does not match order" };
       }

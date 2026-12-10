@@ -25,7 +25,10 @@ export function parseOrderPage(value: string | string[] | undefined): number {
  * Splits a `limit pageSize + 1` query result into the page and whether a
  * next page exists, so one query answers both.
  */
-export function takePage<T>(rows: T[], pageSize: number): { items: T[]; hasMore: boolean } {
+export function takePage<T>(
+  rows: T[],
+  pageSize: number,
+): { items: T[]; hasMore: boolean } {
   return { items: rows.slice(0, pageSize), hasMore: rows.length > pageSize };
 }
 
@@ -43,7 +46,10 @@ export function addressLines(shipping: OrderShipping): string[] {
   );
 }
 
-export type ProgressStep = { label: string; state: "done" | "current" | "upcoming" };
+export type ProgressStep = {
+  label: string;
+  state: "done" | "current" | "upcoming";
+};
 
 /**
  * Where an order stands, as steps for the order page. Orders that ended

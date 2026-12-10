@@ -11,13 +11,17 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
-import { type OrderShipping, orders, stripeEvents } from "@/db/schema";
+import { orders, stripeEvents, type OrderShipping } from "@/db/schema";
 import { withTransaction } from "@/db/tx";
-import { knownPaymentStatus, paymentIntentId, releaseInTx } from "@/lib/checkout";
 import {
-  type HandledEvent,
+  knownPaymentStatus,
+  paymentIntentId,
+  releaseInTx,
+} from "@/lib/checkout";
+import {
   isOrderId,
   planTransition,
+  type HandledEvent,
   type Transition,
 } from "@/lib/checkout-core";
 
@@ -29,7 +33,9 @@ export type EventResult = {
 };
 
 type ShippingDetails = NonNullable<
-  NonNullable<Stripe.Checkout.Session["collected_information"]>["shipping_details"]
+  NonNullable<
+    Stripe.Checkout.Session["collected_information"]
+  >["shipping_details"]
 >;
 
 /**
@@ -39,7 +45,8 @@ type ShippingDetails = NonNullable<
  * `shipping_details`, so both are read.
  */
 const shippingOf = (session: Stripe.Checkout.Session): OrderShipping | null => {
-  const legacy = (session as { shipping_details?: ShippingDetails | null }).shipping_details;
+  const legacy = (session as { shipping_details?: ShippingDetails | null })
+    .shipping_details;
   const details = session.collected_information?.shipping_details ?? legacy;
   if (!details?.address) return null;
   const a = details.address;
@@ -75,7 +82,11 @@ export async function applyCheckoutEvent(
     if (fresh.length === 0) return { outcome: "duplicate", slugs: [] };
 
     if (!isOrderId(orderId)) {
-      console.warn("[stripe-webhook] event without our order id", event.id, event.type);
+      console.warn(
+        "[stripe-webhook] event without our order id",
+        event.id,
+        event.type,
+      );
       return { outcome: "unknown-order", slugs: [] };
     }
 
@@ -121,10 +132,17 @@ export async function applyCheckoutEvent(
 
     const now = new Date();
     const shipping = shippingOf(session);
-    if (!shipping && (transition.kind === "paid" || transition.kind === "processing")) {
+    if (
+      !shipping &&
+      (transition.kind === "paid" || transition.kind === "processing")
+    ) {
       // Checkout always collects an address; none usually means the webhook
       // endpoint runs an API version this code doesn't read.
-      console.warn("[stripe-webhook] completed session without a shipping address", event.id, orderId);
+      console.warn(
+        "[stripe-webhook] completed session without a shipping address",
+        event.id,
+        orderId,
+      );
     }
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
@@ -135,7 +153,9 @@ export async function applyCheckoutEvent(
       updatedAt: now,
     };
     /** The order's own session, as opposed to an earlier, replaced one. */
-    const ownSession = !order.stripeCheckoutSessionId || order.stripeCheckoutSessionId === session.id;
+    const ownSession =
+      !order.stripeCheckoutSessionId ||
+      order.stripeCheckoutSessionId === session.id;
 
     switch (transition.kind) {
       case "none":
@@ -152,11 +172,22 @@ export async function applyCheckoutEvent(
         await tx
           .update(orders)
           .set({ status: "paid", paidAt: now, ...stripeFields })
-          .where(and(eq(orders.id, orderId), inArray(orders.status, ["pending", "processing"])));
+          .where(
+            and(
+              eq(orders.id, orderId),
+              inArray(orders.status, ["pending", "processing"]),
+            ),
+          );
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        console.error("[stripe-webhook] order needs review", orderId, transition.reason, event.id, session.id);
+        console.error(
+          "[stripe-webhook] order needs review",
+          orderId,
+          transition.reason,
+          event.id,
+          session.id,
+        );
         // Its stock stays held: money may have been taken, so only a person
         // can decide whether to ship or refund. /admin/stock shows it.
         await tx
@@ -175,7 +206,10 @@ export async function applyCheckoutEvent(
         return {
           outcome: "release",
           orderId,
-          slugs: await releaseInTx(tx, orderId, transition.to, ["pending", "processing"]),
+          slugs: await releaseInTx(tx, orderId, transition.to, [
+            "pending",
+            "processing",
+          ]),
         };
     }
   });

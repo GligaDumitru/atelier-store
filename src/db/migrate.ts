@@ -75,9 +75,13 @@ export type MigrateEnv = {
 };
 
 /** Which database to migrate. Throws when none is set or the host guard fails. */
-export function migrationTarget(env: MigrateEnv): { url: string; host: string } {
+export function migrationTarget(env: MigrateEnv): {
+  url: string;
+  host: string;
+} {
   const url = env.DATABASE_URL_UNPOOLED || env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL (or DATABASE_URL_UNPOOLED) is not set");
+  if (!url)
+    throw new Error("DATABASE_URL (or DATABASE_URL_UNPOOLED) is not set");
 
   const host = new URL(url).hostname;
   const expected = env.MIGRATE_EXPECT_HOST;
@@ -102,13 +106,16 @@ export async function runMigrations(
   try {
     await client.query("begin");
     await client.query(`set local lock_timeout = '${ADVISORY_LOCK_TIMEOUT}'`);
-    await client.query("select pg_advisory_xact_lock($1)", [MIGRATION_LOCK_KEY]);
+    await client.query("select pg_advisory_xact_lock($1)", [
+      MIGRATION_LOCK_KEY,
+    ]);
     await client.query(`set local lock_timeout = '${STATEMENT_LOCK_TIMEOUT}'`);
     await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
   } catch (error) {
     // Usually already rolled back by Drizzle; harmless if so.
     await client.query("rollback").catch(() => {});
-    if (isLockTimeout(error)) throw new Error(LOCK_TIMEOUT_MESSAGE, { cause: error });
+    if (isLockTimeout(error))
+      throw new Error(LOCK_TIMEOUT_MESSAGE, { cause: error });
     throw error;
   } finally {
     await client.end();

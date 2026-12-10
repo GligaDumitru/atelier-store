@@ -23,7 +23,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { categories, products } from "@/db/schema";
 import { toContainsPattern } from "@/lib/like-pattern";
-import { type Stock, toStock } from "@/lib/stock";
+import { toStock, type Stock } from "@/lib/stock";
 
 export { type Stock, type StockStatus, stockLabel, toStock } from "@/lib/stock";
 
@@ -355,15 +355,16 @@ const MAX_SEARCH_TERMS = 6;
 const MAX_SEARCH_RESULTS = 48;
 
 /** Lower-cased, de-duplicated search terms. Exported so the page agrees. */
-export const toSearchTerms = (query: string): string[] => [
-  ...new Set(
-    query
-      .toLowerCase()
-      .split(/\s+/)
-      .map((term) => term.trim())
-      .filter(Boolean),
-  ),
-].slice(0, MAX_SEARCH_TERMS);
+export const toSearchTerms = (query: string): string[] =>
+  [
+    ...new Set(
+      query
+        .toLowerCase()
+        .split(/\s+/)
+        .map((term) => term.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, MAX_SEARCH_TERMS);
 
 /**
  * Products matching every term somewhere in their name, merchandising tag,
@@ -383,7 +384,8 @@ export async function searchProducts(
   cacheTag("products", "categories");
 
   const terms = toSearchTerms(query);
-  if (terms.length === 0) return { products: [], departments: [], matchCount: 0 };
+  if (terms.length === 0)
+    return { products: [], departments: [], matchCount: 0 };
 
   const parents = alias(categories, "parents");
   const detailsText = sql`array_to_string(${products.details}, ' ')`;
@@ -452,7 +454,12 @@ export async function searchProducts(
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
     .leftJoin(parents, eq(categories.parentId, parents.id))
-    .where(and(...matches, active ? sql`${departmentSlug} = ${active.slug}` : undefined))
+    .where(
+      and(
+        ...matches,
+        active ? sql`${departmentSlug} = ${active.slug}` : undefined,
+      ),
+    )
     .orderBy(...ordering, desc(products.id))
     .limit(MAX_SEARCH_RESULTS);
 

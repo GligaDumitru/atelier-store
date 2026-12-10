@@ -4,11 +4,31 @@
 export type AdminSection = { href: string; label: string; description: string };
 
 export const adminSections: AdminSection[] = [
-  { href: "/admin", label: "Overview", description: "Shortcuts and catalogue cache." },
-  { href: "/admin/products", label: "Products", description: "Create and edit products." },
-  { href: "/admin/stock", label: "Stock", description: "Check and update stock levels." },
-  { href: "/admin/categories", label: "Categories", description: "Manage departments and categories." },
-  { href: "/admin/orders", label: "Orders", description: "Browse customer orders." },
+  {
+    href: "/admin",
+    label: "Overview",
+    description: "Shortcuts and catalogue cache.",
+  },
+  {
+    href: "/admin/products",
+    label: "Products",
+    description: "Create and edit products.",
+  },
+  {
+    href: "/admin/stock",
+    label: "Stock",
+    description: "Check and update stock levels.",
+  },
+  {
+    href: "/admin/categories",
+    label: "Categories",
+    description: "Manage departments and categories.",
+  },
+  {
+    href: "/admin/orders",
+    label: "Orders",
+    description: "Browse customer orders.",
+  },
 ];
 
 /** Whether `href` is the section for `pathname`; "/admin" only matches itself. */

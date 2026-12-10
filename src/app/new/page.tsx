@@ -32,9 +32,12 @@ export default async function NewArrivalsPage() {
           </ol>
         </nav>
 
-        <section className="container pb-12 lg:pb-16" aria-labelledby="new-title">
+        <section
+          className="container pb-12 lg:pb-16"
+          aria-labelledby="new-title"
+        >
           <div className="flex flex-col gap-3 pt-4 pb-8 md:pt-8 md:pb-12">
-            <p className="eyebrow uppercase text-muted">Just in</p>
+            <p className="eyebrow text-muted uppercase">Just in</p>
             <h1 id="new-title" className="display font-display">
               New Arrivals
             </h1>

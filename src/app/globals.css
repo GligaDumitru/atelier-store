@@ -312,7 +312,7 @@
     @apply flex flex-col gap-1;
   }
   .field__label {
-    @apply text-micro font-medium uppercase text-muted;
+    @apply text-micro font-medium text-muted uppercase;
   }
   .field__input {
     @apply min-h-control w-full appearance-none border-b border-ink bg-transparent text-sm outline-none placeholder:text-muted;

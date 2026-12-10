@@ -35,7 +35,8 @@ const {
   runMigrations,
 } = await import("@/db/migrate");
 
-const pooled = "postgresql://u:p@ep-dev-123-pooler.eu-central-1.aws.neon.tech/neondb";
+const pooled =
+  "postgresql://u:p@ep-dev-123-pooler.eu-central-1.aws.neon.tech/neondb";
 const direct = "postgresql://u:p@ep-dev-123.eu-central-1.aws.neon.tech/neondb";
 const quiet = () => {};
 
@@ -90,7 +91,10 @@ describe("runMigrations", () => {
 
   it("migrates inside a transaction that holds the advisory lock", async () => {
     const log = vi.fn();
-    await runMigrations({ DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct }, log);
+    await runMigrations(
+      { DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct },
+      log,
+    );
 
     expect(clientUrls).toEqual([direct]);
     expect(calls).toEqual([
@@ -116,23 +120,28 @@ describe("runMigrations", () => {
       throw new Error("bad migration");
     });
 
-    await expect(runMigrations({ DATABASE_URL: pooled }, quiet)).rejects.toThrow(
-      "bad migration",
-    );
+    await expect(
+      runMigrations({ DATABASE_URL: pooled }, quiet),
+    ).rejects.toThrow("bad migration");
     expect(calls.slice(-3)).toEqual(["migrate", "rollback", "end"]);
   });
 
   it("gives the redeploy message when a migration statement hits the lock timeout", async () => {
-    const timeout = Object.assign(new Error("canceling statement due to lock timeout"), {
-      code: "55P03",
-    });
+    const timeout = Object.assign(
+      new Error("canceling statement due to lock timeout"),
+      {
+        code: "55P03",
+      },
+    );
     migrate.mockImplementationOnce(async () => {
       calls.push("migrate");
       // Drizzle wraps driver errors and keeps the original as `cause`.
       throw new Error("Failed query: alter table ...", { cause: timeout });
     });
 
-    const error = await runMigrations({ DATABASE_URL: pooled }, quiet).catch((e) => e);
+    const error = await runMigrations({ DATABASE_URL: pooled }, quiet).catch(
+      (e) => e,
+    );
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toBe(LOCK_TIMEOUT_MESSAGE);
     expect(error.message).toMatch(/Redeploy/);
@@ -152,7 +161,8 @@ describe("npm run db:migrate (the script Vercel builds run)", () => {
 
   it("exits non-zero on a host mismatch, which fails the build (covers: AC-3)", () => {
     const result = runScript({
-      DATABASE_URL_UNPOOLED: "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
+      DATABASE_URL_UNPOOLED:
+        "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
       MIGRATE_EXPECT_HOST: "ep-prod-999.eu-central-1.aws.neon.tech",
     });
 
@@ -164,7 +174,8 @@ describe("npm run db:migrate (the script Vercel builds run)", () => {
 
   it("never prints the connection string or its password", () => {
     const result = runScript({
-      DATABASE_URL_UNPOOLED: "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
+      DATABASE_URL_UNPOOLED:
+        "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
       MIGRATE_EXPECT_HOST: "ep-prod-999.eu-central-1.aws.neon.tech",
     });
 
@@ -182,7 +193,9 @@ describe("isLockTimeout", () => {
   });
 
   it("ignores other errors", () => {
-    expect(isLockTimeout(Object.assign(new Error("x"), { code: "42P01" }))).toBe(false);
+    expect(
+      isLockTimeout(Object.assign(new Error("x"), { code: "42P01" })),
+    ).toBe(false);
     expect(isLockTimeout(new Error("plain"))).toBe(false);
     expect(isLockTimeout(undefined)).toBe(false);
     expect(isLockTimeout("55P03")).toBe(false);

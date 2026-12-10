@@ -6,7 +6,10 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 
 export const metadata: Metadata = {
-  title: { template: "%s — Admin — Atelier Store", default: "Admin — Atelier Store" },
+  title: {
+    template: "%s — Admin — Atelier Store",
+    default: "Admin — Atelier Store",
+  },
   robots: { index: false, follow: false },
 };
 

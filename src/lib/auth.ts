@@ -35,8 +35,8 @@ if (!isHttps && !isLoopback && process.env.NODE_ENV === "production") {
 // operator-supplied configuration, never request data.
 const trustedOrigins = [
   ...new Set(
-    [appUrl, process.env.NEXT_PUBLIC_APP_URL].filter(
-      (value): value is string => Boolean(value),
+    [appUrl, process.env.NEXT_PUBLIC_APP_URL].filter((value): value is string =>
+      Boolean(value),
     ),
   ),
 ];

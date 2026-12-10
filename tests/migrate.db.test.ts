@@ -39,50 +39,60 @@ afterEach(async () => {
 });
 
 const latestMigration = (): number => {
-  const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
+  const journal = JSON.parse(
+    readFileSync("drizzle/meta/_journal.json", "utf8"),
+  ) as {
     entries: { when: number }[];
   };
   return Math.max(...journal.entries.map((entry) => entry.when));
 };
 
-describe.skipIf(!enabled)("migration wrapper against the database", { timeout: 60_000 }, () => {
-  it("waits for a migration lock held elsewhere, then finishes once it is released", async () => {
-    const holder = await connect();
-    await holder.query("begin");
-    await holder.query("select pg_advisory_xact_lock($1)", [MIGRATION_LOCK_KEY]);
+describe.skipIf(!enabled)(
+  "migration wrapper against the database",
+  { timeout: 60_000 },
+  () => {
+    it("waits for a migration lock held elsewhere, then finishes once it is released", async () => {
+      const holder = await connect();
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock($1)", [
+        MIGRATION_LOCK_KEY,
+      ]);
 
-    const messages: string[] = [];
-    let settled = false;
-    const run = runMigrations({ DATABASE_URL: url }, (m) => messages.push(m)).finally(() => {
-      settled = true;
+      const messages: string[] = [];
+      let settled = false;
+      const run = runMigrations({ DATABASE_URL: url }, (m) =>
+        messages.push(m),
+      ).finally(() => {
+        settled = true;
+      });
+
+      // Long enough for the run to connect and reach the lock.
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      expect(settled).toBe(false);
+      expect(messages).not.toContain("Migrations are up to date");
+
+      await holder.query("commit");
+      await run;
+      expect(messages).toContain("Migrations are up to date");
     });
 
-    // Long enough for the run to connect and reach the lock.
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    expect(settled).toBe(false);
-    expect(messages).not.toContain("Migrations are up to date");
+    it("releases the lock when it is done and records the latest migration", async () => {
+      await runMigrations({ DATABASE_URL: url }, () => {});
 
-    await holder.query("commit");
-    await run;
-    expect(messages).toContain("Migrations are up to date");
-  });
+      // Transaction scoped probe, so nothing can leak through the pooler.
+      const probe = await connect();
+      await probe.query("begin");
+      const { rows } = await probe.query<{ locked: boolean }>(
+        "select pg_try_advisory_xact_lock($1) as locked",
+        [MIGRATION_LOCK_KEY],
+      );
+      expect(rows[0]?.locked).toBe(true);
+      await probe.query("rollback");
 
-  it("releases the lock when it is done and records the latest migration", async () => {
-    await runMigrations({ DATABASE_URL: url }, () => {});
-
-    // Transaction scoped probe, so nothing can leak through the pooler.
-    const probe = await connect();
-    await probe.query("begin");
-    const { rows } = await probe.query<{ locked: boolean }>(
-      "select pg_try_advisory_xact_lock($1) as locked",
-      [MIGRATION_LOCK_KEY],
-    );
-    expect(rows[0]?.locked).toBe(true);
-    await probe.query("rollback");
-
-    const applied = await probe.query<{ latest: string | null }>(
-      "select max(created_at)::text as latest from drizzle.__drizzle_migrations",
-    );
-    expect(Number(applied.rows[0]?.latest)).toBe(latestMigration());
-  });
-});
+      const applied = await probe.query<{ latest: string | null }>(
+        "select max(created_at)::text as latest from drizzle.__drizzle_migrations",
+      );
+      expect(Number(applied.rows[0]?.latest)).toBe(latestMigration());
+    });
+  },
+);

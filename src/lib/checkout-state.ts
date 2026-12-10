@@ -13,4 +13,8 @@ export type CheckoutState = {
   confirm?: string;
 };
 
-export const initialCheckoutState: CheckoutState = { ok: true, message: "", at: 0 };
+export const initialCheckoutState: CheckoutState = {
+  ok: true,
+  message: "",
+  at: 0,
+};

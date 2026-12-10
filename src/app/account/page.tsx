@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { OrderList } from "@/components/order-list";
 import { PageShell, ShellSkeleton } from "@/components/page-shell";
 import { SignOutButton } from "@/components/sign-out-button";
-import { OrderList } from "@/components/order-list";
 import { listOrdersForUser } from "@/lib/orders";
 import { RECENT_ORDERS } from "@/lib/orders-core";
 import { requireUser } from "@/lib/session";
@@ -19,7 +19,9 @@ const memberSince = (date: Date) =>
   );
 
 async function RecentOrders({ userId }: { userId: string }) {
-  const { orders, hasMore } = await listOrdersForUser(userId, { pageSize: RECENT_ORDERS });
+  const { orders, hasMore } = await listOrdersForUser(userId, {
+    pageSize: RECENT_ORDERS,
+  });
 
   return (
     <section aria-labelledby="orders-title" className="flex flex-col gap-3">
@@ -28,7 +30,10 @@ async function RecentOrders({ userId }: { userId: string }) {
           Recent orders
         </h2>
         {orders.length > 0 && (
-          <Link href="/account/orders" className="link-nav text-sm underline underline-offset-4">
+          <Link
+            href="/account/orders"
+            className="link-nav text-sm underline underline-offset-4"
+          >
             {hasMore ? "View all orders" : "Order history"}
           </Link>
         )}

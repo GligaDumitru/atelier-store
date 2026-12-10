@@ -97,7 +97,7 @@ async function Collection({ params }: { params: Params }) {
       >
         <div className="flex flex-col gap-3 pt-4 pb-8 md:pt-8 md:pb-12">
           {category.parent && (
-            <p className="eyebrow uppercase text-muted">
+            <p className="eyebrow text-muted uppercase">
               {category.parent.label}
             </p>
           )}

@@ -10,12 +10,22 @@
 // there and runs in CI.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const workflow = readFileSync(".github/workflows/preview-db-cleanup.yml", "utf8");
+const workflow = readFileSync(
+  ".github/workflows/preview-db-cleanup.yml",
+  "utf8",
+);
 
 /** The `run: |` block of the workflow's only step, dedented. */
 function extractScript(yaml: string): string {
@@ -29,7 +39,9 @@ function extractScript(yaml: string): string {
     body.push(line);
   }
   const indent = Math.min(
-    ...body.filter((line) => line.trim() !== "").map((line) => line.search(/\S/)),
+    ...body
+      .filter((line) => line.trim() !== "")
+      .map((line) => line.search(/\S/)),
   );
   return body.map((line) => line.slice(indent)).join("\n");
 }
@@ -140,7 +152,10 @@ type RunOptions = {
 function run(options: RunOptions) {
   writeFileSync(
     join(dir, "state.json"),
-    JSON.stringify({ pages: options.pages ?? [[]], deleteStatus: options.deleteStatus }),
+    JSON.stringify({
+      pages: options.pages ?? [[]],
+      deleteStatus: options.deleteStatus,
+    }),
   );
   const result = spawnSync("bash", ["-c", script], {
     cwd: dir,
@@ -159,15 +174,21 @@ function run(options: RunOptions) {
       FAKE_STATE: join(dir, "state.json"),
       FAKE_LOG: join(dir, "log"),
       FAKE_GIT_BRANCHES: (options.gitBranches ?? ["main"]).join("\n") + "\n",
-      FAKE_GIT_BRANCHES_AFTER_NEON: (options.gitBranchesAfterNeon ?? []).map((b) => `${b}\n`).join(""),
+      FAKE_GIT_BRANCHES_AFTER_NEON: (options.gitBranchesAfterNeon ?? [])
+        .map((b) => `${b}\n`)
+        .join(""),
       FAKE_DEFAULT_BRANCH: options.defaultBranch ?? "main",
     },
   });
-  const calls = readFileSync(join(dir, "log"), "utf8").split("\n").filter(Boolean);
+  const calls = readFileSync(join(dir, "log"), "utf8")
+    .split("\n")
+    .filter(Boolean);
   return {
     status: result.status,
     output: `${result.stdout}${result.stderr}`,
-    deleted: calls.filter((c) => c.startsWith("DELETE")).map((c) => c.split("/").pop()),
+    deleted: calls
+      .filter((c) => c.startsWith("DELETE"))
+      .map((c) => c.split("/").pop()),
     calls,
   };
 }
@@ -186,7 +207,9 @@ describe("preview DB cleanup workflow: when the job runs", () => {
   });
 
   it("reads the dev project id from a repository variable, never a hardcoded id (covers: AC-9)", () => {
-    expect(workflow).toContain("NEON_PROJECT_ID: ${{ vars.NEON_DEV_PROJECT_ID }}");
+    expect(workflow).toContain(
+      "NEON_PROJECT_ID: ${{ vars.NEON_DEV_PROJECT_ID }}",
+    );
     expect(workflow).toContain("NEON_API_KEY: ${{ secrets.NEON_API_KEY }}");
   });
 });
@@ -196,7 +219,9 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
     const result = run({ event: "schedule", apiKey: "" });
 
     expect(result.status).toBe(0);
-    expect(result.output).toContain("::warning title=Preview DB cleanup skipped::");
+    expect(result.output).toContain(
+      "::warning title=Preview DB cleanup skipped::",
+    );
     expect(result.calls).toEqual([]);
   });
 
@@ -206,7 +231,10 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
       prBranch: "feat/x",
       pages: [
         [
-          branch("br-main", "main", { creation_source: "console", default: true }),
+          branch("br-main", "main", {
+            creation_source: "console",
+            default: true,
+          }),
           branch("br-x", "preview/feat/x"),
           branch("br-x2", "preview/feat/x-2"),
           branch("br-other", "preview/feat/y"),
@@ -216,7 +244,9 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
 
     expect(result.status).toBe(0);
     expect(result.deleted).toEqual(["br-x"]);
-    expect(result.output).toContain("Deleted Neon branch 'preview/feat/x' (br-x).");
+    expect(result.output).toContain(
+      "Deleted Neon branch 'preview/feat/x' (br-x).",
+    );
   });
 
   it("deletes the preview branch of a deleted Git branch (covers: AC-9)", () => {
@@ -239,7 +269,9 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
 
     expect(result.status).toBe(0);
     expect(result.deleted).toEqual([]);
-    expect(result.output).toContain("No Neon branch named 'preview/feat/x'; nothing to delete.");
+    expect(result.output).toContain(
+      "No Neon branch named 'preview/feat/x'; nothing to delete.",
+    );
   });
 
   it("treats a branch deleted in the meantime (404) as success (covers: AC-9)", () => {
@@ -263,23 +295,28 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
     });
 
     expect(result.status).not.toBe(0);
-    expect(result.output).toContain("::error::Deleting Neon branch 'preview/feat/x' returned HTTP 500");
+    expect(result.output).toContain(
+      "::error::Deleting Neon branch 'preview/feat/x' returned HTTP 500",
+    );
   });
 
   it.each([
     ["created outside Vercel", { creation_source: "console" }],
     ["protected", { protected: true }],
     ["the default branch", { default: true }],
-  ])("never deletes a preview branch that is %s (covers: AC-9)", (_label, extra) => {
-    const result = run({
-      event: "pull_request",
-      prBranch: "feat/x",
-      pages: [[branch("br-x", "preview/feat/x", extra)]],
-    });
+  ])(
+    "never deletes a preview branch that is %s (covers: AC-9)",
+    (_label, extra) => {
+      const result = run({
+        event: "pull_request",
+        prBranch: "feat/x",
+        pages: [[branch("br-x", "preview/feat/x", extra)]],
+      });
 
-    expect(result.status).toBe(0);
-    expect(result.deleted).toEqual([]);
-  });
+      expect(result.status).toBe(0);
+      expect(result.deleted).toEqual([]);
+    },
+  );
 
   it("never runs a branch name as shell code", () => {
     const name = "feat/$(touch pwned)`touch pwned2`";
@@ -299,11 +336,16 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
         gitBranches: ["main", "feat/keep"],
         pages: [
           [
-            branch("br-main", "main", { creation_source: "console", default: true }),
+            branch("br-main", "main", {
+              creation_source: "console",
+              default: true,
+            }),
             branch("br-ci", "ci", { creation_source: "console" }),
             branch("br-keep", "preview/feat/keep"),
             branch("br-orphan", "preview/feat/orphan"),
-            branch("br-manual", "preview/manual", { creation_source: "console" }),
+            branch("br-manual", "preview/manual", {
+              creation_source: "console",
+            }),
           ],
         ],
       });
@@ -319,7 +361,10 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
   it("follows Neon's pagination when sweeping (covers: AC-9)", () => {
     const result = run({
       event: "schedule",
-      pages: [[branch("br-a", "preview/feat/a")], [branch("br-b", "preview/feat/b")]],
+      pages: [
+        [branch("br-a", "preview/feat/a")],
+        [branch("br-b", "preview/feat/b")],
+      ],
     });
 
     expect(result.status).toBe(0);
@@ -337,7 +382,9 @@ describe.skipIf(!canRun)("preview DB cleanup script", () => {
 
     expect(result.status).toBe(0);
     expect(result.deleted).toEqual([]);
-    expect(result.output).toContain("Keeping 'preview/feat/new': Git branch 'feat/new' still exists.");
+    expect(result.output).toContain(
+      "Keeping 'preview/feat/new': Git branch 'feat/new' still exists.",
+    );
   });
 
   it("refuses to sweep when GitHub's branch list is missing the default branch", () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { availabilityLabel, LOW_STOCK_AT, stockLabel, tileStockBadge, toStock } from "@/lib/stock";
+import {
+  availabilityLabel,
+  LOW_STOCK_AT,
+  stockLabel,
+  tileStockBadge,
+  toStock,
+} from "@/lib/stock";
 
 describe("toStock", () => {
   it("draws the line at 0 and LOW_STOCK_AT", () => {

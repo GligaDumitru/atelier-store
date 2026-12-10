@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { type ActionState, refreshCatalogue } from "./actions";
+import { refreshCatalogue, type ActionState } from "./actions";
 
 export function RefreshCatalogue() {
   const [state, action, pending] = useActionState<ActionState>(

@@ -44,10 +44,14 @@ export const productFields = [
 export type ProductField = (typeof productFields)[number];
 export type FieldErrors<F extends string> = Partial<Record<F, string>>;
 export type Parsed<T, F extends string> =
-  | { ok: true; value: T }
-  | { ok: false; errors: FieldErrors<F> };
+  { ok: true; value: T } | { ok: false; errors: FieldErrors<F> };
 
-export type ProductImageInput = { src: string; alt: string; width: number; height: number };
+export type ProductImageInput = {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+};
 
 /** Everything an admin can edit. The slug is fixed once a product exists. */
 export type ProductInput = {
@@ -72,7 +76,10 @@ const text = (formData: FormData, name: string): string => {
  * The submitted values, trimmed to a sane length, so a form that failed
  * validation can show what was typed.
  */
-export function formValues<F extends string>(formData: FormData, fields: readonly F[]) {
+export function formValues<F extends string>(
+  formData: FormData,
+  fields: readonly F[],
+) {
   return Object.fromEntries(
     fields.map((field) => [field, text(formData, field).slice(0, 5000)]),
   ) as Record<F, string>;
@@ -102,7 +109,11 @@ export const centsToInput = (cents: number) =>
     : `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 
 /** A whole number written plainly, within bounds; `null` otherwise. */
-export function parseWhole(input: string, min: number, max: number): number | null {
+export function parseWhole(
+  input: string,
+  min: number,
+  max: number,
+): number | null {
   const value = input.trim();
   if (!/^\d{1,9}$/.test(value)) return null;
   const number = Number(value);
@@ -111,12 +122,19 @@ export function parseWhole(input: string, min: number, max: number): number | nu
 
 /** A database id from a route param or hidden field; `null` if malformed. */
 export const parseId = (input: unknown): number | null =>
-  typeof input === "string" && /^[1-9]\d{0,8}$/.test(input) ? Number(input) : null;
+  typeof input === "string" && /^[1-9]\d{0,8}$/.test(input)
+    ? Number(input)
+    : null;
 
 function isAllowedImage(src: string): boolean {
   try {
     const url = new URL(src);
-    return url.protocol === "https:" && url.hostname === IMAGE_HOST && !url.username && !url.password;
+    return (
+      url.protocol === "https:" &&
+      url.hostname === IMAGE_HOST &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }
@@ -135,20 +153,25 @@ export function parseProductForm(
 
   const name = text(formData, "name").trim();
   if (!name) errors.name = "Enter a name.";
-  else if (name.length > L.name) errors.name = `Use at most ${L.name} characters.`;
+  else if (name.length > L.name)
+    errors.name = `Use at most ${L.name} characters.`;
 
   const slug = withSlug ? text(formData, "slug").trim() : "";
   if (withSlug) {
     if (!slug) errors.slug = "Enter a slug.";
-    else if (slug.length > L.slug) errors.slug = `Use at most ${L.slug} characters.`;
+    else if (slug.length > L.slug)
+      errors.slug = `Use at most ${L.slug} characters.`;
     else if (!SLUG_PATTERN.test(slug))
-      errors.slug = "Use lower-case letters and numbers separated by single hyphens.";
+      errors.slug =
+        "Use lower-case letters and numbers separated by single hyphens.";
   }
 
   const priceCents = dollarsToCents(text(formData, "price"));
-  if (priceCents === null) errors.price = "Enter a price in dollars, like 1650 or 89.50.";
+  if (priceCents === null)
+    errors.price = "Enter a price in dollars, like 1650 or 89.50.";
   else if (priceCents <= 0) errors.price = "The price must be more than $0.";
-  else if (priceCents > L.priceCents) errors.price = "The price must be at most $999,999.99.";
+  else if (priceCents > L.priceCents)
+    errors.price = "The price must be at most $999,999.99.";
 
   const categoryId = parseId(text(formData, "categoryId"));
   if (categoryId === null) errors.categoryId = "Choose a category.";
@@ -162,7 +185,8 @@ export function parseProductForm(
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  if (details.length > L.details) errors.details = `List at most ${L.details} details.`;
+  if (details.length > L.details)
+    errors.details = `List at most ${L.details} details.`;
   else if (details.some((line) => line.length > L.detail))
     errors.details = `Keep each detail to ${L.detail} characters.`;
 
@@ -174,7 +198,8 @@ export function parseProductForm(
         .filter(Boolean),
     ),
   ];
-  if (sizeList.length > L.sizes) errors.sizes = `List at most ${L.sizes} sizes.`;
+  if (sizeList.length > L.sizes)
+    errors.sizes = `List at most ${L.sizes} sizes.`;
   else if (sizeList.some((size) => size.length > L.size || size.includes("|")))
     errors.sizes = `Keep each size to ${L.size} characters, without "|".`;
 
@@ -182,14 +207,18 @@ export function parseProductForm(
   if (tag.length > L.tag) errors.tag = `Use at most ${L.tag} characters.`;
 
   const src = text(formData, "imageSrc").trim();
-  if (!isAllowedImage(src)) errors.imageSrc = `Use an https://${IMAGE_HOST}/ image URL.`;
+  if (!isAllowedImage(src))
+    errors.imageSrc = `Use an https://${IMAGE_HOST}/ image URL.`;
   const alt = text(formData, "imageAlt").trim();
   if (!alt) errors.imageAlt = "Describe the image for people who can't see it.";
-  else if (alt.length > L.alt) errors.imageAlt = `Use at most ${L.alt} characters.`;
+  else if (alt.length > L.alt)
+    errors.imageAlt = `Use at most ${L.alt} characters.`;
   const width = parseWhole(text(formData, "imageWidth"), 1, L.imageDimension);
-  if (width === null) errors.imageWidth = `Enter the width in pixels (1–${L.imageDimension}).`;
+  if (width === null)
+    errors.imageWidth = `Enter the width in pixels (1–${L.imageDimension}).`;
   const height = parseWhole(text(formData, "imageHeight"), 1, L.imageDimension);
-  if (height === null) errors.imageHeight = `Enter the height in pixels (1–${L.imageDimension}).`;
+  if (height === null)
+    errors.imageHeight = `Enter the height in pixels (1–${L.imageDimension}).`;
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
@@ -223,23 +252,46 @@ export type StockChangeInput = { change: StockChange; note: string | null };
  * such as "+10" or "-2", applied to whatever stock is now). `note` is the
  * optional reason kept in the stock log.
  */
-export function parseStockChange(formData: FormData): Parsed<StockChangeInput, StockField> {
+export function parseStockChange(
+  formData: FormData,
+): Parsed<StockChangeInput, StockField> {
   const max = PRODUCT_LIMITS.stock;
   const mode = text(formData, "mode");
   const amount = text(formData, "amount").trim();
   const note = text(formData, "note").trim();
   if (note.length > PRODUCT_LIMITS.stockNote) {
-    return { ok: false, errors: { note: `Keep the note to ${PRODUCT_LIMITS.stockNote} characters.` } };
+    return {
+      ok: false,
+      errors: {
+        note: `Keep the note to ${PRODUCT_LIMITS.stockNote} characters.`,
+      },
+    };
   }
 
   if (mode === "set") {
     const quantity = parseWhole(amount, 0, max);
     if (quantity === null) {
-      return { ok: false, errors: { amount: `Enter a whole number from 0 to ${max.toLocaleString("en-US")}.` } };
+      return {
+        ok: false,
+        errors: {
+          amount: `Enter a whole number from 0 to ${max.toLocaleString("en-US")}.`,
+        },
+      };
     }
-    const expected = parseWhole(text(formData, "expected"), 0, Number.MAX_SAFE_INTEGER);
-    if (expected === null) return { ok: false, errors: { amount: "Reload the page and try again." } };
-    return { ok: true, value: { change: { mode, quantity, expected }, note: note || null } };
+    const expected = parseWhole(
+      text(formData, "expected"),
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    if (expected === null)
+      return {
+        ok: false,
+        errors: { amount: "Reload the page and try again." },
+      };
+    return {
+      ok: true,
+      value: { change: { mode, quantity, expected }, note: note || null },
+    };
   }
 
   if (mode === "adjust") {
@@ -248,29 +300,46 @@ export function parseStockChange(formData: FormData): Parsed<StockChangeInput, S
     if (!match || size === 0 || size > max) {
       return {
         ok: false,
-        errors: { amount: "Enter units to add or remove, like +10 or -2 (not 0)." },
+        errors: {
+          amount: "Enter units to add or remove, like +10 or -2 (not 0).",
+        },
       };
     }
     return {
       ok: true,
-      value: { change: { mode, delta: match[1] === "-" ? -size : size }, note: note || null },
+      value: {
+        change: { mode, delta: match[1] === "-" ? -size : size },
+        note: note || null,
+      },
     };
   }
 
-  return { ok: false, errors: { amount: "Choose whether to set or adjust stock." } };
+  return {
+    ok: false,
+    errors: { amount: "Choose whether to set or adjust stock." },
+  };
 }
 
-export const stockFilterValues = ["all", "sold-out", "low", "in-stock"] as const;
+export const stockFilterValues = [
+  "all",
+  "sold-out",
+  "low",
+  "in-stock",
+] as const;
 export type StockFilter = (typeof stockFilterValues)[number];
 
 /** `?stock=` on the stock list; anything unknown means "all". */
-export function parseStockFilter(value: string | string[] | undefined): StockFilter {
+export function parseStockFilter(
+  value: string | string[] | undefined,
+): StockFilter {
   const raw = Array.isArray(value) ? value[0] : value;
   return stockFilterValues.find((filter) => filter === raw) ?? "all";
 }
 
 /** `?q=` on the product list: trimmed, bounded, "" when absent. */
-export function parseProductQuery(value: string | string[] | undefined): string {
+export function parseProductQuery(
+  value: string | string[] | undefined,
+): string {
   const raw = Array.isArray(value) ? value[0] : value;
   return (raw ?? "").trim().slice(0, PRODUCT_LIMITS.query);
 }

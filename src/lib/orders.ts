@@ -9,11 +9,11 @@ import "server-only";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  type OrderShipping,
-  type OrderStatus,
   orderItems,
   orders,
   productImages,
+  type OrderShipping,
+  type OrderStatus,
 } from "@/db/schema";
 import { takePage } from "@/lib/orders-core";
 
@@ -48,7 +48,11 @@ export type Order = Omit<OrderSummary, "itemCount"> & {
   lines: OrderLine[];
 };
 
-export type OrderPage = { orders: OrderSummary[]; page: number; hasMore: boolean };
+export type OrderPage = {
+  orders: OrderSummary[];
+  page: number;
+  hasMore: boolean;
+};
 
 const units = (cents: number) => cents / 100;
 
@@ -159,19 +163,36 @@ export async function listOrdersForUser(
 }
 
 /** Shopper-facing wording for each status. */
-export const orderStatusCopy: Record<OrderStatus, { label: string; detail: string }> = {
+export const orderStatusCopy: Record<
+  OrderStatus,
+  { label: string; detail: string }
+> = {
   pending: {
     label: "Awaiting payment",
-    detail: "Your checkout is still open. Items are held for you until it expires.",
+    detail:
+      "Your checkout is still open. Items are held for you until it expires.",
   },
   processing: {
     label: "Confirming payment",
-    detail: "Thank you. We're waiting for Stripe to confirm your payment — refresh this page in a moment.",
+    detail:
+      "Thank you. We're waiting for Stripe to confirm your payment — refresh this page in a moment.",
   },
-  paid: { label: "Paid", detail: "Payment confirmed. We'll let you know when it ships." },
-  failed: { label: "Payment failed", detail: "Your payment didn't go through, so no charge was made." },
-  expired: { label: "Expired", detail: "This checkout timed out before payment. No charge was made." },
-  cancelled: { label: "Cancelled", detail: "You left checkout before paying. No charge was made." },
+  paid: {
+    label: "Paid",
+    detail: "Payment confirmed. We'll let you know when it ships.",
+  },
+  failed: {
+    label: "Payment failed",
+    detail: "Your payment didn't go through, so no charge was made.",
+  },
+  expired: {
+    label: "Expired",
+    detail: "This checkout timed out before payment. No charge was made.",
+  },
+  cancelled: {
+    label: "Cancelled",
+    detail: "You left checkout before paying. No charge was made.",
+  },
   needs_review: {
     label: "Under review",
     detail: "We're checking this order and will be in touch shortly.",

@@ -36,9 +36,13 @@ export function ProductTile({
           )}
         </div>
         <div className="product-tile__body">
-          {product.tag && <span className="eyebrow uppercase">{product.tag}</span>}
+          {product.tag && (
+            <span className="eyebrow uppercase">{product.tag}</span>
+          )}
           <span className="product-tile__name">{product.name}</span>
-          <span className="product-tile__price">{formatPrice(product.price)}</span>
+          <span className="product-tile__price">
+            {formatPrice(product.price)}
+          </span>
         </div>
       </Link>
     </li>

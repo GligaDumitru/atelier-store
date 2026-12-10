@@ -47,4 +47,5 @@ export const tileStockBadge = ({ status, remaining }: Stock): string | null => {
 };
 
 /** What shoppers see for a raw quantity, for admin screens. */
-export const availabilityLabel = (quantity: number): string => stockLabel(toStock(quantity));
+export const availabilityLabel = (quantity: number): string =>
+  stockLabel(toStock(quantity));

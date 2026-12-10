@@ -1,6 +1,5 @@
 import { desc, relations, sql } from "drizzle-orm";
 import {
-  type AnyPgColumn,
   check,
   index,
   integer,
@@ -11,6 +10,7 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
@@ -322,7 +322,9 @@ export const stockMovements = pgTable(
     quantityAfter: integer("quantity_after").notNull(),
     reason: text("reason").$type<StockMovementReason>().notNull(),
     /** The order that reserved or returned the stock. */
-    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    orderId: text("order_id").references(() => orders.id, {
+      onDelete: "set null",
+    }),
     /** The admin who set or adjusted it. */
     actorUserId: text("actor_user_id").references(() => user.id, {
       onDelete: "set null",
@@ -339,7 +341,10 @@ export const stockMovements = pgTable(
       sql`${table.reason} in ('admin_set', 'admin_adjust', 'reserve', 'release')`,
     ),
     check("stock_movements_delta_check", sql`${table.delta} <> 0`),
-    check("stock_movements_quantity_after_check", sql`${table.quantityAfter} >= 0`),
+    check(
+      "stock_movements_quantity_after_check",
+      sql`${table.quantityAfter} >= 0`,
+    ),
     index("stock_movements_product_created_idx").on(
       table.productId,
       desc(table.createdAt),

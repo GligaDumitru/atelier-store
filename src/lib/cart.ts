@@ -11,18 +11,18 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "@/db";
 import { products } from "@/db/schema";
-import { configuredAppUrl } from "@/lib/origin";
 import {
-  type Cart,
-  type CartLine,
-  type CartProduct,
-  type CartView,
   itemCount,
   parseCart,
   reconcile,
   removePurchased,
   serializeCart,
+  type Cart,
+  type CartLine,
+  type CartProduct,
+  type CartView,
 } from "@/lib/cart-core";
+import { configuredAppUrl } from "@/lib/origin";
 
 const CART_COOKIE = "cart";
 /** Recent orders whose items were taken out of the bag, so a revisit can't do it twice. */
@@ -125,7 +125,10 @@ export const getCartCount = cache(async (): Promise<number> =>
  */
 export async function saveReconciledCart(): Promise<CartView> {
   const cart = await readCartCookie();
-  const view = reconcile(cart, await getCartProducts(cart.lines.map((line) => line.slug)));
+  const view = reconcile(
+    cart,
+    await getCartProducts(cart.lines.map((line) => line.slug)),
+  );
   await writeCartCookie(view.cart);
   return view;
 }
@@ -139,15 +142,21 @@ export async function removePurchasedFromCart(
   bought: CartLine[],
 ): Promise<void> {
   const store = await cookies();
-  const done = (store.get(PURCHASED_COOKIE)?.value ?? "").split(",").filter(Boolean);
+  const done = (store.get(PURCHASED_COOKIE)?.value ?? "")
+    .split(",")
+    .filter(Boolean);
   if (done.includes(orderId)) return;
 
   await writeCartCookie(removePurchased(await readCartCookie(), bought));
-  store.set(PURCHASED_COOKIE, [orderId, ...done].slice(0, PURCHASED_REMEMBERED).join(","), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    path: "/",
-    maxAge: THIRTY_DAYS,
-  });
+  store.set(
+    PURCHASED_COOKIE,
+    [orderId, ...done].slice(0, PURCHASED_REMEMBERED).join(","),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+      path: "/",
+      maxAge: THIRTY_DAYS,
+    },
+  );
 }

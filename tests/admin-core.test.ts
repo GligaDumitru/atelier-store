@@ -13,7 +13,8 @@ import {
 
 const form = (fields: Record<string, string | undefined>) => {
   const data = new FormData();
-  for (const [name, value] of Object.entries(fields)) if (value !== undefined) data.set(name, value);
+  for (const [name, value] of Object.entries(fields))
+    if (value !== undefined) data.set(name, value);
   return data;
 };
 
@@ -45,12 +46,21 @@ describe("dollarsToCents", () => {
     expect(dollarsToCents(input)).toBe(cents);
   });
 
-  it.each(["", "abc", "-5", "1e3", "12.345", "1,65", "12,", ".5", "1 650", "Infinity", "0x10"])(
-    "rejects %j",
-    (input) => {
-      expect(dollarsToCents(input)).toBeNull();
-    },
-  );
+  it.each([
+    "",
+    "abc",
+    "-5",
+    "1e3",
+    "12.345",
+    "1,65",
+    "12,",
+    ".5",
+    "1 650",
+    "Infinity",
+    "0x10",
+  ])("rejects %j", (input) => {
+    expect(dollarsToCents(input)).toBeNull();
+  });
 });
 
 describe("centsToInput", () => {
@@ -74,7 +84,17 @@ describe("parseWhole and parseId", () => {
 
   it("accepts positive ids only", () => {
     expect(parseId("12")).toBe(12);
-    for (const bad of ["0", "012", "-1", "1.0", "", null, undefined, 12, "9999999999"]) {
+    for (const bad of [
+      "0",
+      "012",
+      "-1",
+      "1.0",
+      "",
+      null,
+      undefined,
+      12,
+      "9999999999",
+    ]) {
       expect(parseId(bad)).toBeNull();
     }
   });
@@ -105,17 +125,23 @@ describe("parseProductForm", () => {
   });
 
   it("turns empty sizes and tag into null", () => {
-    const result = parseProductForm(form({ ...validProduct, sizes: " , ", tag: " " }), {
-      withSlug: true,
-    });
+    const result = parseProductForm(
+      form({ ...validProduct, sizes: " , ", tag: " " }),
+      {
+        withSlug: true,
+      },
+    );
     expect(result.ok && result.value.sizes).toBeNull();
     expect(result.ok && result.value.tag).toBeNull();
   });
 
   it("ignores the slug on edit, so a tampered form can't rename a product", () => {
-    const result = parseProductForm(form({ ...validProduct, slug: "Bad Slug!" }), {
-      withSlug: false,
-    });
+    const result = parseProductForm(
+      form({ ...validProduct, slug: "Bad Slug!" }),
+      {
+        withSlug: false,
+      },
+    );
     expect(result.ok && result.value.slug).toBe("");
   });
 
@@ -133,9 +159,15 @@ describe("parseProductForm", () => {
     ["categoryId", { categoryId: "" }],
     ["categoryId", { categoryId: "1 OR 1=1" }],
     ["description", { description: "" }],
-    ["details", { details: Array.from({ length: 13 }, (_, i) => `d${i}`).join("\n") }],
+    [
+      "details",
+      { details: Array.from({ length: 13 }, (_, i) => `d${i}`).join("\n") },
+    ],
     ["details", { details: "x".repeat(201) }],
-    ["sizes", { sizes: Array.from({ length: 13 }, (_, i) => `s${i}`).join(",") }],
+    [
+      "sizes",
+      { sizes: Array.from({ length: 13 }, (_, i) => `s${i}`).join(",") },
+    ],
     ["sizes", { sizes: "S|M" }],
     ["sizes", { sizes: "x".repeat(13) }],
     ["tag", { tag: "x".repeat(25) }],
@@ -148,7 +180,9 @@ describe("parseProductForm", () => {
     ["imageWidth", { imageWidth: "0" }],
     ["imageHeight", { imageHeight: "10001" }],
   ])("rejects a bad %s", (field, override) => {
-    const result = parseProductForm(form({ ...validProduct, ...override }), { withSlug: true });
+    const result = parseProductForm(form({ ...validProduct, ...override }), {
+      withSlug: true,
+    });
     expect(result.ok).toBe(false);
     expect(!result.ok && Object.keys(result.errors)).toEqual([field]);
   });
@@ -164,10 +198,15 @@ describe("parseProductForm", () => {
 describe("parseStockChange", () => {
   it("reads a count with the quantity the admin was looking at", () => {
     expect(
-      parseStockChange(form({ mode: "set", amount: "40", expected: "12", note: " Count " })),
+      parseStockChange(
+        form({ mode: "set", amount: "40", expected: "12", note: " Count " }),
+      ),
     ).toEqual({
       ok: true,
-      value: { change: { mode: "set", quantity: 40, expected: 12 }, note: "Count" },
+      value: {
+        change: { mode: "set", quantity: 40, expected: 12 },
+        note: "Count",
+      },
     });
   });
 
@@ -205,7 +244,9 @@ describe("parseStockChange", () => {
   });
 
   it("bounds the note", () => {
-    const result = parseStockChange(form({ mode: "adjust", amount: "+1", note: "x".repeat(201) }));
+    const result = parseStockChange(
+      form({ mode: "adjust", amount: "+1", note: "x".repeat(201) }),
+    );
     expect(!result.ok && result.errors.note).toBeTruthy();
   });
 });

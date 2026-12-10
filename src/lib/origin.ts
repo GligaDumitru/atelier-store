@@ -16,6 +16,7 @@ export const configuredAppUrl = (): string | undefined =>
  */
 export function appOrigin(): string {
   const url = configuredAppUrl();
-  if (!url) throw new Error("BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL must be set");
+  if (!url)
+    throw new Error("BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL must be set");
   return new URL(url).origin;
 }

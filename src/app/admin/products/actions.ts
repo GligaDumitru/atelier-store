@@ -5,18 +5,17 @@
 // action checks the admin role first, before reading its input, then runs
 // every field through `src/lib/admin-core.ts` before anything is written.
 // Stock changes live in src/app/admin/stock/actions.ts.
-
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { createProduct, updateProduct } from "@/lib/admin";
 import {
-  type FieldErrors,
-  type ProductField,
   formValues,
   parseId,
   parseProductForm,
   productFields,
+  type FieldErrors,
+  type ProductField,
 } from "@/lib/admin-core";
-import { createProduct, updateProduct } from "@/lib/admin";
 import { requireAdmin } from "@/lib/session";
 
 export type ProductFormState = {
@@ -79,13 +78,27 @@ export async function updateProductAction(
   const values = formValues(formData, productFields);
   const id = parseId(formData.get("id"));
   const version = formData.get("version");
-  if (id === null || typeof version !== "string" || Number.isNaN(Date.parse(version))) {
-    return { at: Date.now(), message: "Reload the page and try again.", values };
+  if (
+    id === null ||
+    typeof version !== "string" ||
+    Number.isNaN(Date.parse(version))
+  ) {
+    return {
+      at: Date.now(),
+      message: "Reload the page and try again.",
+      values,
+    };
   }
 
   const parsed = parseProductForm(formData, { withSlug: false });
   if (!parsed.ok) {
-    return { at: Date.now(), message: INVALID, errors: parsed.errors, values, version };
+    return {
+      at: Date.now(),
+      message: INVALID,
+      errors: parsed.errors,
+      values,
+      version,
+    };
   }
 
   let result;
@@ -114,10 +127,20 @@ export async function updateProductAction(
           version,
         };
       default:
-        return { at: Date.now(), message: "This product no longer exists.", values };
+        return {
+          at: Date.now(),
+          message: "This product no longer exists.",
+          values,
+        };
     }
   }
 
   invalidateProduct(result.slug);
-  return { at: Date.now(), ok: true, message: "Saved.", values, version: result.version };
+  return {
+    at: Date.now(),
+    ok: true,
+    message: "Saved.",
+    values,
+    version: result.version,
+  };
 }

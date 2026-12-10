@@ -1,8 +1,11 @@
 "use client";
 
 import { useActionState, useId } from "react";
+import {
+  changeStockAction,
+  type StockFormState,
+} from "@/app/admin/stock/actions";
 import { LiveStatus } from "@/components/live-status";
-import { changeStockAction, type StockFormState } from "@/app/admin/stock/actions";
 import { PRODUCT_LIMITS } from "@/lib/admin-core";
 import { availabilityLabel } from "@/lib/stock";
 
@@ -28,7 +31,13 @@ type Props = {
  * Every change is logged with the admin and the optional note. Ids come from
  * `useId`, so the form can appear once per row of a table.
  */
-export function StockForm({ productId, productName, quantity, from, compact = false }: Props) {
+export function StockForm({
+  productId,
+  productName,
+  quantity,
+  from,
+  compact = false,
+}: Props) {
   const [state, action, pending] = useActionState<StockFormState, FormData>(
     changeStockAction,
     {},
@@ -57,14 +66,21 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
         key={state.at ?? 0}
         action={action}
         noValidate
-        className={compact ? "flex flex-wrap items-end gap-2" : "flex flex-wrap items-end gap-4"}
+        className={
+          compact
+            ? "flex flex-wrap items-end gap-2"
+            : "flex flex-wrap items-end gap-4"
+        }
       >
         <input type="hidden" name="id" value={productId} />
         <input type="hidden" name="expected" value={current} />
         <input type="hidden" name="from" value={from} />
 
         <div className={compact ? "w-24" : "field w-32"}>
-          <label htmlFor={`${id}-mode`} className={compact ? "sr-only" : "field__label"}>
+          <label
+            htmlFor={`${id}-mode`}
+            className={compact ? "sr-only" : "field__label"}
+          >
             {compact ? `Change type for ${productName}` : "Change"}
           </label>
           <select
@@ -79,7 +95,10 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
         </div>
 
         <div className={compact ? "w-20" : "field w-32"}>
-          <label htmlFor={`${id}-amount`} className={compact ? "sr-only" : "field__label"}>
+          <label
+            htmlFor={`${id}-amount`}
+            className={compact ? "sr-only" : "field__label"}
+          >
             {compact ? `Amount for ${productName}` : "Amount"}
           </label>
           <input
@@ -95,8 +114,13 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
           />
         </div>
 
-        <div className={compact ? "hidden w-40 xl:block" : "field min-w-48 flex-1"}>
-          <label htmlFor={`${id}-note`} className={compact ? "sr-only" : "field__label"}>
+        <div
+          className={compact ? "hidden w-40 xl:block" : "field min-w-48 flex-1"}
+        >
+          <label
+            htmlFor={`${id}-note`}
+            className={compact ? "sr-only" : "field__label"}
+          >
             {compact ? `Note for ${productName} (optional)` : "Note (optional)"}
           </label>
           <input
@@ -113,7 +137,11 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
 
         <button
           type="submit"
-          className={compact ? "btn btn-secondary min-h-0 px-3 py-2" : "btn btn-secondary"}
+          className={
+            compact
+              ? "btn btn-secondary min-h-0 px-3 py-2"
+              : "btn btn-secondary"
+          }
           disabled={pending}
         >
           {pending ? "Saving…" : compact ? "Save" : "Update stock"}
@@ -133,8 +161,9 @@ export function StockForm({ productId, productName, quantity, from, compact = fa
       )}
       {!compact && !amountError && (
         <p id={`${id}-amount-hint`} className="field__hint">
-          Adjust adds or removes units (+10 delivered, -2 damaged). Set replaces the number
-          after a count; 0 marks it out of stock. Up to {PRODUCT_LIMITS.stock.toLocaleString("en-US")}.
+          Adjust adds or removes units (+10 delivered, -2 damaged). Set replaces
+          the number after a count; 0 marks it out of stock. Up to{" "}
+          {PRODUCT_LIMITS.stock.toLocaleString("en-US")}.
         </p>
       )}
       {!compact && !noteError && (

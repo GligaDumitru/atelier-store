@@ -15,7 +15,8 @@ export const schemaAvailability = (stock: Stock) => AVAILABILITY[stock.status];
 
 /** A schema.org `Product` with one USD `Offer`. `origin` is the site's own. */
 export function productJsonLd(product: Product, origin: string) {
-  const url = new URL(`/products/${encodeURIComponent(product.slug)}`, origin).href;
+  const url = new URL(`/products/${encodeURIComponent(product.slug)}`, origin)
+    .href;
   return {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -39,4 +40,5 @@ export function productJsonLd(product: Product, origin: string) {
  * the database, so `<` is escaped: a name containing `</script>` can't close
  * the tag and inject markup.
  */
-export const toJsonLdScript = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
+export const toJsonLdScript = (data: unknown) =>
+  JSON.stringify(data).replace(/</g, "\\u003c");

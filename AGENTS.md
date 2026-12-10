@@ -36,7 +36,7 @@ Node 22 or 24 (`engines` in `package.json` is `>=22 <25`); CI and Vercel run Nod
 
 The owner uses [Conventional Commits](https://www.conventionalcommits.org/) for branch names and PR titles. Follow it for every new branch and PR.
 
-- **Types:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. Pick by what the change does for the store, not by which files it touches (a migration that adds a feature is `feat`).
+- **Types:** `feat`, `fix`, `docs`, `style`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`, `revert`. Use `style` only for changes that alter formatting and nothing else (no change in behavior). Pick by what the change does for the store, not by which files it touches (a migration that adds a feature is `feat`).
 - **Branch:** `<type>/<short-kebab-description>`, e.g. `feat/hosting-environments`, `fix/cart-stock-clamp`, `ci/preview-db-cleanup`.
 - **PR title:** `<type>(<optional scope>): <summary>`, lowercase after the colon, imperative, no trailing period, e.g. `feat(hosting): host on Vercel with a guarded migration wrapper`. Add `!` after the type or scope for a breaking change (`feat(checkout)!: …`). Scopes are areas of the app, such as `cart`, `checkout`, `admin`, `auth`, `catalogue`, `hosting`, `db`.
 - **Commits:** PRs are squash merged, so the PR title becomes the commit on `main`. Commits on a branch should use the same format, but only the title is load bearing.

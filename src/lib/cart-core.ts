@@ -114,7 +114,10 @@ export function parseCart(raw: string | undefined): Cart {
     ) {
       continue;
     }
-    if (z !== null && (typeof z !== "string" || !z || z.length > MAX_SIZE_LENGTH)) {
+    if (
+      z !== null &&
+      (typeof z !== "string" || !z || z.length > MAX_SIZE_LENGTH)
+    ) {
       continue;
     }
     if (!isQuantity(q)) continue;
@@ -124,7 +127,11 @@ export function parseCart(raw: string | undefined): Cart {
     if (existing) {
       existing.quantity = Math.min(existing.quantity + q, MAX_PER_LINE);
     } else if (merged.size < MAX_LINES) {
-      merged.set(key, { slug: s, size: z, quantity: Math.min(q, MAX_PER_LINE) });
+      merged.set(key, {
+        slug: s,
+        size: z,
+        quantity: Math.min(q, MAX_PER_LINE),
+      });
     }
   }
 
@@ -142,7 +149,11 @@ export const serializeCart = (cart: Cart): string =>
   });
 
 /** Units of a product across all of its lines (sizes), optionally skipping one. */
-export const quantityOfProduct = (cart: Cart, slug: string, exceptKey?: string) =>
+export const quantityOfProduct = (
+  cart: Cart,
+  slug: string,
+  exceptKey?: string,
+) =>
   cart.lines
     .filter((line) => line.slug === slug && keyOf(line) !== exceptKey)
     .reduce((sum, line) => sum + line.quantity, 0);
@@ -181,7 +192,8 @@ export function applyAdd(
   quantity = 1,
 ): CartResult {
   if (!product) return fail(cart, "This product is no longer available.");
-  if (!isQuantity(quantity)) return fail(cart, "Choose a quantity of at least 1.");
+  if (!isQuantity(quantity))
+    return fail(cart, "Choose a quantity of at least 1.");
   // Never save a line that parseCart would drop on the next read.
   if (
     product.slug.length > MAX_SLUG_LENGTH ||
@@ -193,7 +205,8 @@ export function applyAdd(
 
   const invalidSize = sizeError(product, size);
   if (invalidSize) return fail(cart, invalidSize);
-  if (product.stockQuantity <= 0) return fail(cart, `${product.name} is out of stock.`);
+  if (product.stockQuantity <= 0)
+    return fail(cart, `${product.name} is out of stock.`);
 
   const key = lineKey(product.slug, size);
   const existing = cart.lines.find((line) => keyOf(line) === key);
@@ -213,7 +226,9 @@ export function applyAdd(
   const added = Math.min(quantity, stockRoom, lineRoom);
   const lines = existing
     ? cart.lines.map((line) =>
-        keyOf(line) === key ? { ...line, quantity: line.quantity + added } : line,
+        keyOf(line) === key
+          ? { ...line, quantity: line.quantity + added }
+          : line,
       )
     : [...cart.lines, { slug: product.slug, size, quantity: added }];
   const next = { lines };
@@ -240,7 +255,8 @@ export function applySetQuantity(
 ): CartResult {
   const line = cart.lines.find((candidate) => keyOf(candidate) === key);
   if (!line) return fail(cart, "That item is no longer in your bag.");
-  if (!Number.isSafeInteger(quantity)) return fail(cart, "Choose a whole number.");
+  if (!Number.isSafeInteger(quantity))
+    return fail(cart, "Choose a whole number.");
   if (quantity <= 0) return applyRemove(cart, key);
 
   if (!product) {
@@ -354,7 +370,10 @@ export function reconcile(
     ...(product.image ? { image: product.image } : {}),
   }));
 
-  const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  const subtotalCents = lines.reduce(
+    (sum, line) => sum + line.lineTotalCents,
+    0,
+  );
   return {
     cart: { lines: kept.map(({ line }) => line) },
     lines,
@@ -421,7 +440,9 @@ export function removePurchased(cart: Cart, bought: CartLine[]): Cart {
       const take = Math.min(line.quantity, remaining.get(key) ?? 0);
       if (take === 0) return [line];
       remaining.set(key, (remaining.get(key) ?? 0) - take);
-      return line.quantity > take ? [{ ...line, quantity: line.quantity - take }] : [];
+      return line.quantity > take
+        ? [{ ...line, quantity: line.quantity - take }]
+        : [];
     }),
   };
 }
@@ -430,6 +451,8 @@ export function removePurchased(cart: Cart, bought: CartLine[]): Cart {
 export const cartContains = (cart: Cart, bought: CartLine[]): boolean =>
   bought.length > 0 &&
   bought.every((item) => {
-    const line = cart.lines.find((candidate) => keyOf(candidate) === keyOf(item));
+    const line = cart.lines.find(
+      (candidate) => keyOf(candidate) === keyOf(item),
+    );
     return line !== undefined && line.quantity >= item.quantity;
   });
