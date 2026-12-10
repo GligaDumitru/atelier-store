@@ -10,13 +10,21 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      # Next.js and its ESLint config move together, so lint rules always
+      # match the framework release (tests/tooling-config.test.ts checks they
+      # are equal). This group must stay first: Dependabot puts each update in
+      # the first group that matches, and eslint-config-next would otherwise
+      # land in dev-dependencies. Majors still come one per PR.
+      next:
+        patterns: [next, eslint-config-next]
+        update-types: [minor, patch]
       # Patch and minor bumps of dev tooling in one PR.
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
       # Patch bumps of runtime dependencies in one PR. Minor and major bumps
-      # (Next.js, Better Auth, Drizzle, Stripe) come one per PR so each can be
-      # read against its changelog.
+      # (Better Auth, Drizzle, Stripe, and Next.js majors) come one per PR so
+      # each can be read against its changelog.
       production-patches:
         dependency-type: production
         update-types: [patch]

@@ -1,6 +1,11 @@
 # Checks every pull request and every push to main.
 #
-# Lint, typecheck and unit tests need no secrets and always run.
+# Formatting, the dependency audit, lint, typecheck and unit tests need no
+# secrets and always run. They live in this one job because the "Protect main"
+# ruleset requires its name; a new job would need a ruleset change.
+#
+# The audit fails on any high or critical advisory. Moderate ones that are
+# accepted for now are listed with a reason in docs/security/advisories.md.
 #
 # The production build prerenders catalogue pages from the database, and the
 # database tests sign up and delete real users, so both need DATABASE_URL.
@@ -48,6 +53,15 @@ jobs:
 
       - name: Install
         run: npm ci --no-audit --no-fund
+
+      # A commit made with --no-verify skips the local hook; this catches it.
+      - name: Format check
+        run: npm run format:check
+
+      # Reads live registry data, so a newly published advisory can turn this
+      # red on any PR. What to do then: docs/security/advisories.md.
+      - name: Audit
+        run: npm audit --audit-level=high
 
       - name: Lint
         run: npm run lint
