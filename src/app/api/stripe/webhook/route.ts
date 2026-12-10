@@ -9,8 +9,10 @@
 //    A failure returns 500 so Stripe retries the event.
 // 4. Every 500 reports `stripe_webhook.failed` and every 400
 //    `stripe_webhook.bad_signature`; an order flagged for review reports
-//    `order.needs_review` once its transaction has committed. Each of these
-//    waits for the report to send before returning (spec 0003, AC-7, AC-8).
+//    `order.needs_review`, and an event the transaction returned a warning for
+//    (`no_order_id`, `order_not_found`, `missing_shipping`) reports it, both
+//    once the transaction has committed. Each of these waits for the report
+//    to send before returning (spec 0003, AC-7, AC-8).
 
 import { revalidateTag } from "next/cache";
 import Stripe from "stripe";
@@ -103,6 +105,10 @@ export async function POST(request: Request) {
     if (result.slugs.length > 0) revalidateTag("products", { expire: 0 });
 
     const body = { received: true, outcome: result.outcome };
+    if (result.warning) {
+      const { event: name, ...fields } = result.warning;
+      log.warn(name, { eventId: event.id, eventType: event.type, ...fields });
+    }
     if (result.review && result.orderId) {
       log.error(
         "order.needs_review",
@@ -119,7 +125,7 @@ export async function POST(request: Request) {
       );
       return reply(200, body);
     }
-    return json(200, body);
+    return result.warning ? reply(200, body) : json(200, body);
   } catch (error) {
     log.error(
       "stripe_webhook.failed",

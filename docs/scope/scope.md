@@ -32,7 +32,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | Performance baseline | Slice 3 | planned |
 | 12 | Codebase cleanup pass | Slice 1 | in-progress |
 | 13 | Abuse limits for checkout and search | Slice 1 | planned |
-| 14 | Checkout reporting and session fixes | Slice 2 | planned |
+| 14 | Checkout reporting and session fixes | Slice 2 | done |
 | 15 | Auth and Stripe best practice review | Slice 2 | planned |
 
 ## Already built
@@ -140,10 +140,11 @@ Unit and DB tests are strong, but nothing drives a real browser through the whol
 
 ## Slice 2: Handle trouble and lock it down
 
-### 14. Checkout reporting and session fixes
+### 14. Checkout reporting and session fixes · done
 Two small gaps the cleanup audit (#12) found. The webhook's `no_order_id`, `order_not_found` and `missing_shipping` warnings are logged inside the transaction and never flushed, which breaks the "report after commit, flush before replying" rule. And if Stripe's session create times out after Stripe made the session, the order is cancelled but the session stays open.
 **Done when:** those three warnings come back from the transaction as data and are logged and flushed after commit, like `review`; a timed out create tries to expire the session made under the same idempotency key; tests cover both.
-- [ ] Build it: `/develop checkout reporting and session fixes`
+- [x] Build it: `/develop checkout reporting and session fixes`
+code in `src/lib/checkout-webhook.ts`, `src/app/api/stripe/webhook/route.ts`, `src/lib/checkout.ts` (`openCheckoutSession`), `src/lib/checkout-core.ts` (`mayHaveCreatedSession`)
 
 ### 7. Review resolution & refunds · needs a decision
 `needs_review` orders keep their stock "until a person decides to ship or refund", but no screen lets anyone decide. Add that decision, including a refund through Stripe.

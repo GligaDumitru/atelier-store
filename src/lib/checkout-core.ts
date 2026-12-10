@@ -167,6 +167,26 @@ export const sessionMatchesOrder = (
   session.amountTotal === order.totalCents &&
   session.currency === order.currency;
 
+/**
+ * Whether a failed session create may still have made the session on
+ * Stripe's side: the request timed out or the connection dropped (stripe-node
+ * throws `StripeConnectionError` for both), or Stripe answered with a server
+ * error. Any other refusal means no session exists.
+ */
+export const mayHaveCreatedSession = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const { type, statusCode } = error as {
+    type?: unknown;
+    statusCode?: unknown;
+  };
+  return (
+    type === "StripeConnectionError" ||
+    (type === "StripeAPIError" &&
+      typeof statusCode === "number" &&
+      statusCode >= 500)
+  );
+};
+
 /** Stripe session ids look like `cs_test_…` / `cs_live_…`. */
 export const isCheckoutSessionId = (value: string | null): value is string =>
   typeof value === "string" && /^cs_[A-Za-z0-9_]{1,250}$/.test(value);

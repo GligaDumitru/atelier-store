@@ -5,6 +5,7 @@ import {
   isCheckoutSessionId,
   isOrderId,
   MAX_ORDER_CENTS,
+  mayHaveCreatedSession,
   planTransition,
   sessionMatchesOrder,
   SHIPPING_CENTS,
@@ -215,6 +216,45 @@ describe("id guards", () => {
     expect(isCheckoutSessionId(null)).toBe(false);
     expect(isOrderId("3f2b8a9e-1c4d-4e5f-8a6b-7c8d9e0f1a2b")).toBe(true);
     expect(isOrderId("../admin")).toBe(false);
+  });
+});
+
+describe("mayHaveCreatedSession", () => {
+  const stripeError = (type: string, statusCode?: number) =>
+    Object.assign(new Error(type), { type, statusCode });
+
+  it("treats timeouts, dropped connections and server errors as maybe made", () => {
+    expect(mayHaveCreatedSession(stripeError("StripeConnectionError"))).toBe(
+      true,
+    );
+    expect(mayHaveCreatedSession(stripeError("StripeAPIError", 500))).toBe(
+      true,
+    );
+    expect(mayHaveCreatedSession(stripeError("StripeAPIError", 503))).toBe(
+      true,
+    );
+  });
+
+  it("treats refusals and our own errors as nothing made", () => {
+    expect(
+      mayHaveCreatedSession(stripeError("StripeInvalidRequestError", 400)),
+    ).toBe(false);
+    expect(
+      mayHaveCreatedSession(stripeError("StripeIdempotencyError", 400)),
+    ).toBe(false);
+    expect(mayHaveCreatedSession(stripeError("StripeAPIError", 409))).toBe(
+      false,
+    );
+    expect(mayHaveCreatedSession(stripeError("StripeAPIError"))).toBe(false);
+    expect(
+      mayHaveCreatedSession(new Error("STRIPE_SECRET_KEY is not set")),
+    ).toBe(false);
+    expect(mayHaveCreatedSession(undefined)).toBe(false);
+    expect(mayHaveCreatedSession(null)).toBe(false);
+    expect(mayHaveCreatedSession("StripeConnectionError")).toBe(false);
+    expect(
+      mayHaveCreatedSession({ type: "StripeAPIError", statusCode: "500" }),
+    ).toBe(false);
   });
 });
 
