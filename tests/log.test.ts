@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "@/lib/log";
 
 const sentry = vi.hoisted(() => {
-  const scope = { setTag: vi.fn(), setExtras: vi.fn() };
+  const scope = {
+    setTag: vi.fn(),
+    setExtras: vi.fn(),
+    setFingerprint: vi.fn(),
+  };
   return {
     scope,
     withScope: vi.fn((callback: (s: typeof scope) => void) => callback(scope)),
@@ -121,6 +125,17 @@ describe("log", () => {
       "stripe_webhook.no_order_id",
       "warning",
     );
+  });
+
+  it("groups each report in Sentry by its event name", () => {
+    log.warn("stripe_webhook.no_order_id", { eventId: "evt_1" });
+    log.warn("stripe_webhook.order_not_found", { eventId: "evt_2" });
+    log.error("checkout.close_failed", {}, new Error("boom"));
+    expect(sentry.scope.setFingerprint.mock.calls).toEqual([
+      [["stripe_webhook.no_order_id"]],
+      [["stripe_webhook.order_not_found"]],
+      [["checkout.close_failed"]],
+    ]);
   });
 
   it("never throws, even when writing or reporting fails", () => {

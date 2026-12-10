@@ -78,6 +78,12 @@ describe("Sentry init", () => {
     expect(existsSync("src/sentry.edge.config.ts")).toBe(false);
   });
 
+  it("the server SDK sends log messages without a synthetic stack", () => {
+    // Every log.warn comes from the same lines in log.ts, so a stack would
+    // title them all "<anonymous>" and group them into one issue.
+    expect(server).toContain("attachStacktrace: false");
+  });
+
   it("tags the digest before capturing request errors", () => {
     const tag = server.indexOf('scope.setTag("digest", digest)');
     const capture = server.indexOf("Sentry.captureRequestError(");

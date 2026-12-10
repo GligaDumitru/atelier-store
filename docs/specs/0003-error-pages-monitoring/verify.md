@@ -48,17 +48,17 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 ## PR B: the allowlist logger
 
 ### UI / manual
-- [ ] On the PR's preview, send a webhook event with no order id: `stripe trigger checkout.session.completed` with the Stripe CLI pointed at the preview's endpoint → Vercel runtime logs show one JSON line `{"level":"warn","event":"stripe_webhook.no_order_id","eventId":"evt_…","eventType":"checkout.session.completed"}` and nothing else for that request → AC-10
+- [x] On the PR's preview, send a webhook event with no order id: `stripe trigger checkout.session.completed` with the Stripe CLI pointed at the preview's endpoint → Vercel runtime logs show one JSON line `{"level":"warn","event":"stripe_webhook.no_order_id","eventId":"evt_…","eventType":"checkout.session.completed"}` and nothing else for that request → AC-10
 - [ ] In Sentry, that request gives one `warning` message titled `stripe_webhook.no_order_id`, tagged `event: stripe_webhook.no_order_id` and `environment: preview`, with only `eventId` and `eventType` as extras → AC-10
-- [ ] Open that event's JSON in Sentry → no email, name, address, cookie, header value or query value; no whole Stripe object → AC-11
+- [x] Open that event's JSON in Sentry → no email, name, address, cookie, header value or query value; no whole Stripe object → AC-11
 - [ ] On `/admin/stock`, the "under review" note names the event `order.needs_review` → AC-10
 
 ### Commands
-- [ ] `grep -rnE "console\.(log|info|warn|error|debug|trace)\s*\(" src | grep -v "^src/db/" | grep -v "^src/lib/log.ts"` → prints nothing → AC-10
-- [ ] `npm run test -- tests/log.test.ts tests/log-guard.test.ts tests/monitoring.test.ts` → pass (JSON line shape, allowlist, error reduction with query params redacted, Sentry forwarding, never throws, guard) → AC-10, AC-11
+- [x] `grep -rnE "console\.(log|info|warn|error|debug|trace)\s*\(" src | grep -v "^src/db/" | grep -v "^src/lib/log.ts"` → prints nothing → AC-10
+- [x] `npm run test -- tests/log.test.ts tests/log-guard.test.ts tests/monitoring.test.ts` → pass (JSON line shape, allowlist, error reduction with query params redacted, Sentry forwarding, never throws, guard) → AC-10, AC-11
 
 ### Value sourcing
-- [ ] `event` tag: equals the first argument of the `log.warn` / `log.error` call (check `stripe_webhook.no_order_id` above) → AC-10
+- [x] `event` tag: equals the first argument of the `log.warn` / `log.error` call (check `stripe_webhook.no_order_id` above) → AC-10
 - [ ] fields: only allowlisted keys reach the line and the extras; an error appears only as `{ name, message, stack }` (plus a Stripe error's `type`, `code`, `requestId`) → AC-10, AC-11
 
 ## Acceptance-criteria coverage

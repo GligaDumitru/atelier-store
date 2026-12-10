@@ -43,6 +43,8 @@ function report(
 ) {
   Sentry.withScope((scope) => {
     scope.setTag("event", event);
+    // One issue per event name: alerts and triage key on it, not on a stack.
+    scope.setFingerprint([event]);
     scope.setExtras(fields);
     if (level === "error" && error !== undefined) {
       Sentry.captureException(error);
