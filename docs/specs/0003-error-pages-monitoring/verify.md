@@ -40,7 +40,7 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 ### Value sourcing
 - [x] reference code: when the error page shows one, it equals the event's `digest` tag; a browser side throw and the `/verify-both` crash show no reference line → AC-2, AC-4
 - [x] `release`: equals `VERCEL_GIT_COMMIT_SHA` of the deploy, on both a server and a browser event; a new push changes it → AC-4, AC-5
-- [ ] `environment`: `preview` on the preview; `production` after merge → AC-4, AC-9
+- [x] `environment`: `preview` on the preview; `production` after merge → AC-4, AC-9
 - [x] enabled flag: unset the Preview DSN and redeploy → site works, no events, build passes → AC-6
 - [x] `routeType`: `render` for the page throw; a throwing route handler gives `route` → AC-4
 - [x] user id: a render error event carries no user id → AC-11
