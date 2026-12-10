@@ -1,7 +1,7 @@
 # 0001. Host on Vercel with a separate production database and a database branch per preview
 
 **Date**: 2026-12-09
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
