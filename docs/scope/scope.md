@@ -99,9 +99,9 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
   - [x] PR B: allowlist logger, every `console` call moved to it, guard test (AC-10, AC-11)
   - [x] Free plan gate, then PR C: `needs_review` and webhook failure alerts, alert rules, uptime monitor, runbook section (AC-7, AC-8, AC-9, AC-13, AC-14) (#50)
 - [x] Verify it: `/check verify error pages & monitoring`
-- [ ] Test it: `/test error pages & monitoring`
+- [x] Test it: `/test error pages & monitoring` (render tests for the branded pages added in `tests/error-pages.test.ts`, AC-1, AC-2, AC-3, AC-5, AC-12; logic, webhook and config were already covered by the PR A, B and C tests)
 - [x] Review it (fresh model): `/check review error pages & monitoring`
-- [ ] Document it: `/document error pages & monitoring`
+- [x] Document it: `/document error pages & monitoring`
 
 ## Slice 1: A real order can be bought, kept safe and shipped
 
