@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type SubmitEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { DEFAULT_AFTER_SIGN_IN } from "@/lib/redirects";
 
 type Mode = "sign-in" | "sign-up";
 
@@ -52,7 +53,7 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
   };
 
   const otherHref = `${isSignUp ? "/sign-in" : "/sign-up"}${
-    next === "/account" ? "" : `?next=${encodeURIComponent(next)}`
+    next === DEFAULT_AFTER_SIGN_IN ? "" : `?next=${encodeURIComponent(next)}`
   }`;
 
   return (
@@ -132,13 +133,7 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
         disabled={pending}
         aria-disabled={pending || undefined}
       >
-        {pending
-          ? isSignUp
-            ? "Creating account…"
-            : "Signing in…"
-          : isSignUp
-            ? "Create account"
-            : "Sign in"}
+        {submitLabel(isSignUp, pending)}
       </button>
 
       <p className="text-sm text-muted">
@@ -149,6 +144,11 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       </p>
     </form>
   );
+}
+
+function submitLabel(isSignUp: boolean, pending: boolean): string {
+  if (isSignUp) return pending ? "Creating account…" : "Create account";
+  return pending ? "Signing in…" : "Sign in";
 }
 
 function toMessage(
