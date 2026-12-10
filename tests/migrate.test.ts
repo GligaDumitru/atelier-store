@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
@@ -136,6 +137,40 @@ describe("runMigrations", () => {
     expect(error.message).toBe(LOCK_TIMEOUT_MESSAGE);
     expect(error.message).toMatch(/Redeploy/);
     expect(calls.slice(-3)).toEqual(["migrate", "rollback", "end"]);
+  });
+});
+
+describe("npm run db:migrate (the script Vercel builds run)", () => {
+  // Runs the real entry point in a child process. The host check fails before
+  // any connection is opened, so no database is touched.
+  const runScript = (env: Record<string, string>) =>
+    spawnSync(process.execPath, ["--import", "tsx", "src/db/migrate.ts"], {
+      encoding: "utf8",
+      env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", ...env },
+      timeout: 30_000,
+    });
+
+  it("exits non-zero on a host mismatch, which fails the build (covers: AC-3)", () => {
+    const result = runScript({
+      DATABASE_URL_UNPOOLED: "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
+      MIGRATE_EXPECT_HOST: "ep-prod-999.eu-central-1.aws.neon.tech",
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "Refusing to migrate: the database host is ep-dev-123.eu-central-1.aws.neon.tech, but MIGRATE_EXPECT_HOST is ep-prod-999.eu-central-1.aws.neon.tech",
+    );
+  });
+
+  it("never prints the connection string or its password", () => {
+    const result = runScript({
+      DATABASE_URL_UNPOOLED: "postgresql://owner:s3cret-pass@ep-dev-123.eu-central-1.aws.neon.tech/neondb",
+      MIGRATE_EXPECT_HOST: "ep-prod-999.eu-central-1.aws.neon.tech",
+    });
+
+    const output = `${result.stdout}${result.stderr}`;
+    expect(output).not.toContain("s3cret-pass");
+    expect(output).not.toContain("postgresql://");
   });
 });
 

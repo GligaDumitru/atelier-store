@@ -70,8 +70,8 @@ spec: [0001](../specs/0001-hosting-environments/index.md) · code in `src/lib/ap
   - [x] Preview branch cleanup workflow: PR close, branch delete, daily sweep (AC-9)
   - [x] Production: Neon prod project, Stripe prod sandbox, domain, first deploy and test purchase (AC-1, AC-6, AC-7)
   - [x] Deployment runbook `docs/deployment.md` (AC-7, AC-11)
-- [ ] Verify it: `/check verify hosting & environments`
-- [ ] Test it: `/test hosting & environments`
+- [x] Verify it: `/check verify hosting & environments`
+- [x] Test it: `/test hosting & environments`
 - [ ] Review it (fresh model): `/check review hosting & environments`
 - [ ] Document it: `/document hosting & environments`
 
