@@ -85,7 +85,7 @@ spec: [0002](../specs/0002-developer-tooling-dependency-upkeep.md) · code in `.
   - [x] PR B: `next` and `eslint-config-next` pinned together, Dependabot group, config test (AC-6, AC-7)
   - [x] PR B: format check and audit gate in CI, advisory log (AC-3, AC-8, AC-9)
   - [x] PR B: lefthook hooks, editor files, import order test, `.nvmrc`, blame ignore, new README (AC-4, AC-5, AC-10, AC-11, AC-12, AC-13)
-- [ ] Verify it: `/check verify developer tooling`
+- [x] Verify it: `/check verify developer tooling` (AC-7 verified by config test; the live grouped Dependabot PR is still to be seen, see Later)
 - [ ] Test it: `/test developer tooling`
 
 ### 3. Error pages & monitoring · needs a decision
@@ -150,6 +150,7 @@ Left out of this pass on purpose, kept here so the plan stays honest.
 - **Reviews**: customer product reviews · needs a decision
 - **drizzle-kit 1.0**: move once it is stable (new migrations folder format), then clear `docs/security/advisories.md` · from spec 0002 · needs a decision
 - **PR title check**: enforce Conventional Commits on PR titles with a regex step in the existing CI job · from spec 0002
+- **Dependabot `next` group, live check**: confirm the first Dependabot PR after a new `next` release carries both `next` and `eslint-config-next` (spec 0002 AC-7; only the config test has proven it so far) · from spec 0002
 
 ## Legend
 
