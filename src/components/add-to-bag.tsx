@@ -7,6 +7,17 @@ import { LiveStatus } from "@/components/live-status";
 import { initialCartState } from "@/lib/cart-state";
 import type { Product } from "@/lib/catalogue";
 
+function buttonLabel(state: {
+  soldOut: boolean;
+  needsSize: boolean;
+  pending: boolean;
+}): string {
+  if (state.soldOut) return "Out of stock";
+  if (state.needsSize) return "Select a size";
+  if (state.pending) return "Adding…";
+  return "Add to bag";
+}
+
 /**
  * Size picker + add button. The server action re-reads the product, checks
  * the size and current stock, and decides what actually lands in the bag;
@@ -67,13 +78,7 @@ export function AddToBag({ product }: { product: Product }) {
           className="btn btn-primary btn-block"
           disabled={soldOut || needsSize || pending}
         >
-          {soldOut
-            ? "Out of stock"
-            : needsSize
-              ? "Select a size"
-              : pending
-                ? "Adding…"
-                : "Add to bag"}
+          {buttonLabel({ soldOut, needsSize, pending })}
         </button>
         <div className="flex min-h-4 flex-wrap items-baseline gap-x-2 text-xs">
           <LiveStatus

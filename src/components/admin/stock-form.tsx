@@ -19,6 +19,11 @@ type Props = {
   compact?: boolean;
 };
 
+function submitLabel(pending: boolean, compact: boolean): string {
+  if (pending) return "Saving…";
+  return compact ? "Save" : "Update stock";
+}
+
 /**
  * Changes a product's stock, which is what makes it available: the storefront
  * shows "Out of stock" at 0 and "Low stock — only N left" at a few units.
@@ -144,7 +149,7 @@ export function StockForm({
           }
           disabled={pending}
         >
-          {pending ? "Saving…" : compact ? "Save" : "Update stock"}
+          {submitLabel(pending, compact)}
           {compact && <span className="sr-only"> stock for {productName}</span>}
         </button>
       </form>

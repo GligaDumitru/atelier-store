@@ -7,18 +7,22 @@ import {
   type ProductFormState,
 } from "@/app/admin/products/actions";
 import { LiveStatus } from "@/components/live-status";
+import type { CategoryOption } from "@/lib/admin";
 import { PRODUCT_LIMITS, type ProductField } from "@/lib/admin-core";
 
-export type CategoryChoice = { id: number; name: string; department: string };
-
 type Props = {
-  categories: CategoryChoice[];
+  categories: CategoryOption[];
   /** The form's starting values, as strings (price in dollars). */
   initial: Record<ProductField, string>;
 } & (
   | { mode: "create" }
   | { mode: "edit"; productId: number; slug: string; version: string }
 );
+
+function submitLabel(pending: boolean, mode: Props["mode"]): string {
+  if (pending) return "Saving…";
+  return mode === "create" ? "Create product" : "Save changes";
+}
 
 /**
  * Create and edit form for a product. The server validates every field
@@ -241,11 +245,7 @@ export function ProductForm(props: Props) {
 
         <div className="flex flex-wrap items-center gap-4">
           <button type="submit" className="btn btn-primary" disabled={pending}>
-            {pending
-              ? "Saving…"
-              : props.mode === "create"
-                ? "Create product"
-                : "Save changes"}
+            {submitLabel(pending, props.mode)}
           </button>
         </div>
       </form>

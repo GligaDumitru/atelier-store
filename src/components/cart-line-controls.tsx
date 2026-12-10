@@ -33,6 +33,11 @@ export function CartLineControls({
   const latest = updateState.at >= removeState.at ? updateState : removeState;
   const atMax = quantity >= maxQuantity;
 
+  let status = "";
+  if (latest.at && latest.ok)
+    status = `Quantity of ${name} is now ${quantity}.`;
+  else if (latest.at) status = latest.message;
+
   const stepper =
     "inline-flex size-10 cursor-pointer items-center justify-center text-lg transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-30";
 
@@ -93,13 +98,7 @@ export function CartLineControls({
           (visually hidden on success). Refusals and caps stay visible. The
           element stays mounted — LiveStatus only changes its text. */}
       <LiveStatus
-        message={
-          !latest.at
-            ? ""
-            : latest.ok
-              ? `Quantity of ${name} is now ${quantity}.`
-              : latest.message
-        }
+        message={status}
         at={latest.at}
         className={latest.ok ? "sr-only" : "min-h-4 text-xs text-danger"}
       />

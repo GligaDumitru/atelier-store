@@ -6,6 +6,12 @@ import { startCheckout } from "@/app/checkout/actions";
 import { LiveStatus } from "@/components/live-status";
 import { initialCheckoutState } from "@/lib/checkout-state";
 
+function buttonLabel(pending: boolean, confirming: boolean): string {
+  if (pending) return "Starting checkout…";
+  if (confirming) return "Buy again anyway";
+  return "Checkout";
+}
+
 /**
  * Sends no prices or quantities: the server action prices the bag from the
  * database and redirects to Stripe, or answers here when it can't.
@@ -26,11 +32,7 @@ export function CheckoutButton() {
         className="btn btn-primary btn-block"
         disabled={pending}
       >
-        {pending
-          ? "Starting checkout…"
-          : state.confirm
-            ? "Buy again anyway"
-            : "Checkout"}
+        {buttonLabel(pending, Boolean(state.confirm))}
       </button>
       <LiveStatus
         message={state.message}
