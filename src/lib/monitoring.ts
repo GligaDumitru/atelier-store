@@ -124,6 +124,17 @@ function scrubBreadcrumb(crumb: Breadcrumb): Breadcrumb | null {
 }
 
 /**
+ * Drizzle's `DrizzleQueryError` message is `Failed query: <sql>\nparams:
+ * <values>`, and the values can be an email or an address. The SQL is
+ * parameterised, so it is kept; everything from `params:` on is replaced.
+ */
+const QUERY_PARAMS = /(^|\n)params:[\s\S]*$/;
+
+export function redactErrorMessage(message: string): string {
+  return message.replace(QUERY_PARAMS, `$1params: ${REDACTED}`);
+}
+
+/**
  * Applied to every server and browser event before it is sent (`beforeSend`).
  * Returns `null` to drop the event. See the `scrubEvent` table in spec 0003.
  */
@@ -143,6 +154,7 @@ export function scrubEvent<T extends Event>(event: T): T | null {
     const request = { ...scrubbed.request };
     delete request.cookies;
     delete request.data;
+    delete request.env;
     if (request.headers) {
       request.headers = Object.fromEntries(
         Object.entries(request.headers).filter(
@@ -175,6 +187,20 @@ export function scrubEvent<T extends Event>(event: T): T | null {
       .map(scrubBreadcrumb)
       .filter((crumb): crumb is Breadcrumb => crumb !== null);
   }
+
+  if (scrubbed.exception?.values) {
+    scrubbed.exception = {
+      ...scrubbed.exception,
+      values: scrubbed.exception.values.map((value) =>
+        typeof value.value === "string"
+          ? { ...value, value: redactErrorMessage(value.value) }
+          : value,
+      ),
+    };
+  }
+
+  // Extras carry log fields only (PR B), so they pass the same allowlist.
+  if (scrubbed.extra) scrubbed.extra = pickFields(scrubbed.extra);
 
   return scrubbed;
 }

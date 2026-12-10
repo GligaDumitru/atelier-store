@@ -3,11 +3,13 @@
 // allowlist and error summary the logger builds on (AC-10, AC-11).
 
 import type { ErrorEvent } from "@sentry/nextjs";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { describe, expect, it } from "vitest";
 import {
   DATA_COLLECTION,
   describeError,
   pickFields,
+  redactErrorMessage,
   redactUrl,
   reportingEnabled,
   scrubEvent,
@@ -45,6 +47,12 @@ describe("redactUrl", () => {
   });
 });
 
+const queryError = new DrizzleQueryError(
+  'select "id" from "user" where "email" = $1 and "city" = $2',
+  ["shopper@example.com", "Berlin"],
+  new Error("connection reset"),
+);
+
 const fullEvent = (): ErrorEvent => ({
   type: undefined,
   event_id: "abc",
@@ -69,7 +77,15 @@ const fullEvent = (): ErrorEvent => ({
       "x-vercel-ip-city": "Berlin",
       "user-agent": "Mozilla/5.0",
     },
+    env: { REMOTE_ADDR: "203.0.113.9" },
   },
+  exception: {
+    values: [
+      { type: "DrizzleQueryError", value: queryError.message },
+      { type: "Error", value: "connection reset" },
+    ],
+  },
+  extra: { orderId: "ord_1", email: "shopper@example.com", raw: { a: 1 } },
   contexts: {
     nextjs: { request_path: "/checkout/complete?session_id=cs_1" },
   },
@@ -93,10 +109,26 @@ describe("scrubEvent", () => {
     expect(scrubEvent(event)!.user).toBeUndefined();
   });
 
-  it("removes the server name, cookies and request body", () => {
+  it("removes the server name, cookies, request body and request env", () => {
     expect(scrubbed.server_name).toBeUndefined();
     expect(scrubbed.request?.cookies).toBeUndefined();
     expect(scrubbed.request?.data).toBeUndefined();
+    expect(scrubbed.request?.env).toBeUndefined();
+  });
+
+  it("redacts a failed query's params but keeps its SQL", () => {
+    expect(scrubbed.exception?.values).toEqual([
+      {
+        type: "DrizzleQueryError",
+        value:
+          'Failed query: select "id" from "user" where "email" = $1 and "city" = $2\nparams: [redacted]',
+      },
+      { type: "Error", value: "connection reset" },
+    ]);
+  });
+
+  it("keeps only allowlisted plain extras", () => {
+    expect(scrubbed.extra).toEqual({ orderId: "ord_1" });
   });
 
   it("removes auth, cookie, signature and IP headers", () => {
@@ -157,6 +189,18 @@ describe("scrubEvent", () => {
   it("keeps a real error's digest", () => {
     const event = scrubEvent({ type: undefined, tags: { digest: "2817394" } });
     expect(event?.tags).toEqual({ digest: "2817394" });
+  });
+});
+
+describe("redactErrorMessage", () => {
+  it("leaves a message without params alone", () => {
+    expect(redactErrorMessage("Sold out")).toBe("Sold out");
+  });
+
+  it("redacts params that span several lines", () => {
+    expect(redactErrorMessage("Failed query: x\nparams: a,\nb")).toBe(
+      "Failed query: x\nparams: [redacted]",
+    );
   });
 });
 

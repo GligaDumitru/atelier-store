@@ -100,7 +100,7 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
   - [ ] Free plan gate, then PR C: `needs_review` and webhook failure alerts, alert rules, uptime monitor, runbook section (AC-7, AC-8, AC-9, AC-13, AC-14)
 - [ ] Verify it: `/check verify error pages & monitoring`
 - [ ] Test it: `/test error pages & monitoring`
-- [ ] Review it (fresh model): `/check review error pages & monitoring`
+- [x] Review it (fresh model): `/check review error pages & monitoring`
 - [ ] Document it: `/document error pages & monitoring`
 
 ## Slice 1: A real order can be bought, kept safe and shipped
