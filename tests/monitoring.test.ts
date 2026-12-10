@@ -76,6 +76,7 @@ const fullEvent = (): ErrorEvent => ({
       "x-forwarded-for": "203.0.113.9",
       "x-vercel-ip-city": "Berlin",
       "user-agent": "Mozilla/5.0",
+      Referer: "https://shop.test/search?q=private%20text#top",
     },
     env: { REMOTE_ADDR: "203.0.113.9" },
   },
@@ -132,7 +133,19 @@ describe("scrubEvent", () => {
   });
 
   it("removes auth, cookie, signature and IP headers", () => {
-    expect(scrubbed.request?.headers).toEqual({ "user-agent": "Mozilla/5.0" });
+    expect(scrubbed.request?.headers).toMatchObject({
+      "user-agent": "Mozilla/5.0",
+    });
+    expect(Object.keys(scrubbed.request?.headers ?? {})).toEqual([
+      "user-agent",
+      "Referer",
+    ]);
+  });
+
+  it("redacts query values in the Referer header", () => {
+    expect(scrubbed.request?.headers?.Referer).toBe(
+      "https://shop.test/search?q=[redacted]",
+    );
   });
 
   it("redacts every query value", () => {
@@ -168,6 +181,7 @@ describe("scrubEvent", () => {
       "abc&",
       "cs_1",
       "Berlin",
+      "private",
     ]) {
       expect(text).not.toContain(value);
     }

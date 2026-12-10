@@ -77,6 +77,9 @@ const DROPPED_HEADERS = new Set([
   "true-client-ip",
 ]);
 
+/** Headers that hold a whole URL, so their query values are redacted. */
+const URL_HEADERS = new Set(["referer", "referrer"]);
+
 const isDroppedHeader = (name: string) => {
   const lower = name.toLowerCase();
   return DROPPED_HEADERS.has(lower) || lower.startsWith("x-vercel-ip-");
@@ -157,9 +160,13 @@ export function scrubEvent<T extends Event>(event: T): T | null {
     delete request.env;
     if (request.headers) {
       request.headers = Object.fromEntries(
-        Object.entries(request.headers).filter(
-          ([name]) => !isDroppedHeader(name),
-        ),
+        Object.entries(request.headers)
+          .filter(([name]) => !isDroppedHeader(name))
+          .map(([name, value]) =>
+            URL_HEADERS.has(name.toLowerCase())
+              ? [name, redactUrl(value)]
+              : [name, value],
+          ),
       );
     }
     if (typeof request.url === "string") request.url = redactUrl(request.url);
