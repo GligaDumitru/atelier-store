@@ -66,7 +66,7 @@ Auth and DB are wired together through a single chain:
 Better Auth's tables (`user`, `session`, `account`, `verification`, `rate_limit`) live in their **own generated file**, `src/db/auth-schema.ts`, re-exported from `src/db/schema.ts` so `drizzle.config.ts` still sees one entry point. Never generate into `schema.ts` — the generator overwrites the file it is pointed at. After changing auth config or plugins, regenerate with the CLI pinned to the installed version:
 
 ```sh
-npx auth@1.7.29 generate --config src/lib/auth.ts --output src/db/auth-schema.ts
+npx auth@1.7.30 generate --config src/lib/auth.ts --output src/db/auth-schema.ts
 ```
 
 then re-apply the hand edits noted at the top of that file (`user.role` NOT NULL + `user_role_check`), and `npm run db:generate` / `npm run db:migrate`.
