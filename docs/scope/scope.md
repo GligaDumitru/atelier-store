@@ -21,7 +21,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | H | CI, review & branch protection | Existing | existing |
 | 1 | Hosting & environments | Foundation | done |
 | 2 | Developer tooling & dependency upkeep | Foundation | done |
-| 3 | Error pages & monitoring | Foundation | in-progress |
+| 3 | Error pages & monitoring | Foundation | done |
 | 4 | Missed checkout sweep | Slice 1 | planned |
 | 5 | Admin orders & fulfilment | Slice 1 | planned |
 | 6 | Purchase smoke test | Slice 1 | planned |
@@ -88,7 +88,7 @@ spec: [0002](../specs/0002-developer-tooling-dependency-upkeep.md) · code in `.
 - [x] Verify it: `/check verify developer tooling` (AC-7 verified by config test; the live grouped Dependabot PR is still to be seen, see Later)
 - [x] Test it: `/test developer tooling` (config tests for AC-1, AC-4, AC-5, AC-11, AC-12 added to `tests/tooling-config.test.ts`; AC-2, AC-9, AC-10 stay manual)
 
-### 3. Error pages & monitoring · in-progress
+### 3. Error pages & monitoring · done
 There is no `error.tsx`, `global-error.tsx` or `not-found.tsx`, so failures show framework defaults. 27 `console` calls are the only signal, and an order flagged `needs_review` only reaches the logs.
 **Done when:** branded error and not found pages render; server and browser errors reach an error monitoring service with release info; a webhook failure or a `needs_review` order alerts a person; logs carry an order id and never a secret or card detail.
 spec: [0003](../specs/0003-error-pages-monitoring/index.md)
