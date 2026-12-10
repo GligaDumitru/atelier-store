@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One server logger, `src/lib/log.ts` (spec 0003, #49). Each event is one JSON line with a stable name such as `checkout.start_failed` or `stripe_webhook.no_order_id`, so you search logs by that name instead of the old `[checkout]` and `[stripe-webhook]` prefixes. Warnings and errors also go to Sentry. A Sentry outage can't fail a checkout or a webhook.
 - Alerts for problems with money (spec 0003, #50). An order flagged `needs_review` and a failing Stripe webhook (`stripe_webhook.failed`) are reported only after the change is stored, and each flagged order is its own Sentry issue. A missing or invalid webhook signature sends a `stripe_webhook.bad_signature` warning. Three Sentry alert rules email you about production only, and an uptime monitor checks the store every 5 minutes.
 - A Monitoring section in `docs/deployment.md`: setting up Sentry, its four variables, the alert rules, the uptime monitor, and finding an event from a shopper's reference code (#50).
+- A sitemap and robots.txt for search engines. `/sitemap.xml` lists the home page, new arrivals, every category and every product from the cached catalogue, on the configured site address, and refreshes when the catalogue changes. `/robots.txt` points to it and keeps crawlers out of `/admin`, `/account`, `/cart` and `/checkout`.
 
 ### Changed
 - Node is capped at 22 or 24 (`>=22 <25`), so Vercel and CI stay on the same major version (#36).

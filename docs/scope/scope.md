@@ -27,7 +27,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 6 | Purchase smoke test | Slice 1 | planned |
 | 7 | Review resolution & refunds | Slice 2 | planned |
 | 8 | Security headers & CSP | Slice 2 | planned |
-| 9 | Sitemap & robots | Slice 2 | planned |
+| 9 | Sitemap & robots | Slice 2 | done |
 | 10 | Admin categories | Slice 3 | planned |
 | 11 | Performance baseline | Slice 3 | planned |
 
@@ -132,10 +132,11 @@ No Content Security Policy or security headers are set. Add them without breakin
 **Done when:** every response carries a CSP plus `Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy` and frame protection; checkout, images and admin still work; the policy is tested so a new script source can't slip in unnoticed.
 - [ ] Design it (spec): `/architect security headers & CSP`
 
-### 9. Sitemap & robots · Alpha
+### 9. Sitemap & robots · Alpha · done
 Product pages already emit structured data, but there is no `sitemap.ts` or `robots.ts`, so search engines have to find pages by crawling.
 **Done when:** `/sitemap.xml` lists every category and product from the cached catalogue; `/robots.txt` points to it and disallows `/admin`, `/account`, `/cart` and `/checkout`.
-- [ ] Build it: `/develop sitemap & robots`
+- [x] Build it: `/develop sitemap & robots`
+code in `src/app/sitemap.ts`, `src/app/robots.ts`, `src/lib/seo-core.ts`
 
 ## Slice 3: Run the catalogue without a database tool
 
