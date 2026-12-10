@@ -49,9 +49,9 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 
 ### UI / manual
 - [x] On the PR's preview, send a webhook event with no order id: `stripe trigger checkout.session.completed` with the Stripe CLI pointed at the preview's endpoint → Vercel runtime logs show one JSON line `{"level":"warn","event":"stripe_webhook.no_order_id","eventId":"evt_…","eventType":"checkout.session.completed"}` and nothing else for that request → AC-10
-- [ ] In Sentry, that request gives one `warning` message titled `stripe_webhook.no_order_id`, tagged `event: stripe_webhook.no_order_id` and `environment: preview`, with only `eventId` and `eventType` as extras → AC-10
+- [x] In Sentry, that request gives one `warning` message titled `stripe_webhook.no_order_id`, tagged `event: stripe_webhook.no_order_id` and `environment: preview`, with only `eventId` and `eventType` as extras → AC-10
 - [x] Open that event's JSON in Sentry → no email, name, address, cookie, header value or query value; no whole Stripe object → AC-11
-- [ ] On `/admin/stock`, the "under review" note names the event `order.needs_review` → AC-10
+- [x] On `/admin/stock`, the "under review" note names the event `order.needs_review` → AC-10
 
 ### Commands
 - [x] `grep -rnE "console\.(log|info|warn|error|debug|trace)\s*\(" src | grep -v "^src/db/" | grep -v "^src/lib/log.ts"` → prints nothing → AC-10
@@ -59,7 +59,7 @@ The temporary throws live on a throwaway branch (for example `test/verify-error-
 
 ### Value sourcing
 - [x] `event` tag: equals the first argument of the `log.warn` / `log.error` call (check `stripe_webhook.no_order_id` above) → AC-10
-- [ ] fields: only allowlisted keys reach the line and the extras; an error appears only as `{ name, message, stack }` (plus a Stripe error's `type`, `code`, `requestId`) → AC-10, AC-11
+- [x] fields: only allowlisted keys reach the line and the extras; an error appears only as `{ name, message, stack }` (plus a Stripe error's `type`, `code`, `requestId`) → AC-10, AC-11 (the field part was seen on the preview; the error part was accepted on `tests/log.test.ts`, since no safe input makes the preview log a real error)
 
 ## Acceptance-criteria coverage
 - AC-1: not found steps · AC-2: error page and retry steps · AC-3: root layout throw · AC-4: digest search and release · AC-5: tunnel, maps not served, no replay or tracing · AC-6: local dev, missing DSN, missing token · AC-9: environment `preview` · AC-11: event JSON check and unit tests · AC-12: no events for `notFound()` and redirect
