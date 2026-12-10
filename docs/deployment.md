@@ -37,6 +37,11 @@ Names only. In Vercel, store every variable as the **Secret** type (it can't be 
 | `NEXT_PUBLIC_APP_URL` | `https://atelier-store.gligadumitru.com` | **not set** (derived at build) | `http://localhost:3000` |
 | `STRIPE_SECRET_KEY` | prod sandbox `rk_test_…` · Secret | dev sandbox `rk_test_…`, a key only previews use · Secret | your dev key |
 | `STRIPE_WEBHOOK_SECRET` | prod endpoint `whsec_…` · Secret | the dev `stripe listen` secret · Secret | the same `stripe listen` secret |
+| `NEXT_PUBLIC_SENTRY_DSN` | the project's DSN · Config | the same DSN · Config | **not set** (local dev never reports) |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | the Sentry org and project slugs · Config | the same · Config | not set |
+| `SENTRY_AUTH_TOKEN` | a source map upload token · Secret | its own token · Secret | not set |
+
+The Sentry variables are explained in [Monitoring](#monitoring). The DSN is public by design (it ships in the browser bundle), so Config is fine for it.
 
 Make each `BETTER_AUTH_SECRET` with `openssl rand -base64 32`. Vercel's own system variables (`VERCEL_ENV`, `VERCEL_BRANCH_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`) need nothing from you.
 
@@ -156,6 +161,42 @@ To rotate `BETTER_AUTH_SECRET`, use `BETTER_AUTH_SECRETS` (see `AGENTS.md`, Secr
 2. Set `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` to the new address, then redeploy (the public one is inlined at build).
 3. Move the Stripe webhook endpoint URL to the new address.
 4. Keep the old domain as a redirect to the new one, or remove it.
+
+## Monitoring
+
+Errors from the server and the browser go to Sentry on its free Developer plan. Warnings and errors the code logs on purpose (through `src/lib/log.ts`) go there too, each tagged with an `event` name. Production emails you about three things: a failing Stripe webhook, an order flagged `needs_review`, and the site not answering. Previews report too, tagged `preview`, but never email. The decision is [spec 0003](specs/0003-error-pages-monitoring/index.md).
+
+### Set up Sentry (once)
+
+1. Create a free Sentry account on the Developer plan (no card), then one project for the **Next.js** platform. A new account starts with a 14 day trial of paid features; check **Settings → Subscription** for what stays after it.
+2. Create an **organization auth token** (**Settings → Auth Tokens**). It can upload source maps and create releases, and nothing else.
+3. In Vercel, add the four variables from the table above for Production and for Preview. Without `SENTRY_AUTH_TOKEN` the build still passes, but stack traces stay minified.
+4. In the project's **Settings → Security & Privacy**, turn on **Prevent Storing of IP Addresses**. If an event sent after that still shows a city or country, add a data scrubbing rule for the location.
+5. Remove or edit Sentry's default alert rule "Send a notification for high priority issues". It has no environment filter, so it emails for preview events too. Rule (c) below replaces it.
+
+### Alert rules
+
+Create these as issue alerts in Sentry's **Alerts** page, all for the atelier-store project, each with the action **Send a notification to** you by email. Every one is filtered to `environment` = `production`, so a preview never emails.
+
+| | When | Filter | Action interval |
+|---|---|---|---|
+| (a) An order needs a person | a new issue is created | tag `event` equals `order.needs_review` | 5 minutes |
+| (b) The Stripe webhook failed | the issue is seen more than 0 times in 1 minute | tag `event` equals `stripe_webhook.failed` | 5 minutes (Sentry's shortest) |
+| (c) Anything new | a new issue is created | none besides the environment | 5 minutes |
+
+Each flagged order is its own issue (grouped by order id), so rule (a) emails once per order. Webhook failures are grouped by Stripe event type, so rule (b) keeps firing while one type keeps failing. A bad or missing webhook signature (`stripe_webhook.bad_signature`) is only a warning; rule (c) emails the first one, and later ones stay quiet. Rule (c) also fires for a new issue that (a) or (b) covers, so those can arrive as two emails.
+
+### Uptime monitor
+
+In Sentry's **Monitors** page, create an uptime monitor: URL `https://atelier-store.gligadumitru.com/`, method `GET`, interval 5 minutes, environment `production`, then an alert on that monitor's downtime issues that emails you. By default Sentry opens a downtime issue after 3 failed checks in a row, so about 15 minutes after the site goes down. If the free plan has no uptime monitor once the trial ends, the spec falls back to Checkly's free tier or no uptime check (decide with `/architect`).
+
+### Find an event from a shopper's reference code
+
+The error page shows `Reference: <code>`. That code is the event's `digest` tag. In Sentry, search issues or events for `digest:<code>`. A browser only error has no reference code; search by time, page URL or release instead. Every event carries `release` (the deploy's Git commit SHA) and `environment`.
+
+### Read a logged event
+
+Logged events carry only allowlisted fields (`orderId`, `userId`, `eventId`, `eventType`, `sessionId`, `reason`, `path` and a few more), never an email, address, cookie or whole Stripe object. To act on `order.needs_review`, open the order id in `/admin/stock` and in Stripe, then ship or refund. The same events show as one JSON line each in Vercel's runtime logs.
 
 ## Going live with real money
 

@@ -159,7 +159,11 @@ describe("GET /checkout/complete", () => {
     ).toBe(`/account/orders/${ORDER}`);
     expect(mocks.retrieve).toHaveBeenCalledWith(SESSION);
     // recordCompletedSession moves pending => processing at most (DB-tested).
-    expect(mocks.recordCompletedSession).toHaveBeenCalledWith(order, session);
+    expect(mocks.recordCompletedSession).toHaveBeenCalledWith(
+      order,
+      session,
+      "checkout_complete",
+    );
     expect(bagLines()).toEqual([{ s: "scarf", z: null, q: 2 }]);
 
     // The shopper adds the tote again, then revisits the page: it stays.
