@@ -21,6 +21,7 @@ import {
   recordCompletedSession,
 } from "@/lib/checkout";
 import { isCheckoutSessionId } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 import { requireUser } from "@/lib/session";
 import { getStripe } from "@/lib/stripe";
 
@@ -40,12 +41,12 @@ export async function GET(request: NextRequest) {
     try {
       const session = await getStripe().checkout.sessions.retrieve(sessionId);
       if (session.status === "complete") {
-        await recordCompletedSession(order, session);
+        await recordCompletedSession(order, session, "checkout_complete");
         complete = true;
       }
     } catch (error) {
       // The order page still shows the current state; the webhook catches up.
-      console.error("[checkout] could not confirm session", order.id, error);
+      log.error("checkout.confirm_failed", { orderId: order.id }, error);
     }
   }
 
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
     try {
       await removePurchasedFromCart(order.id, await orderLines(order.id));
     } catch (error) {
-      console.error("[checkout] could not update bag", order.id, error);
+      log.error("checkout.bag_update_failed", { orderId: order.id }, error);
     }
   }
 

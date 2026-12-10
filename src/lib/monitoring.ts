@@ -62,6 +62,32 @@ export function isControlFlowDigest(digest: unknown): boolean {
   );
 }
 
+/**
+ * Next's signal that a render pass it will throw away has finished: with
+ * Cache Components, I/O still running when that pass ends (an uncached
+ * `fetch`, such as a Neon HTTP query) rejects with this digest. React
+ * normally swallows it; a library that catches it first sees an error.
+ */
+const ABORTED_RENDER_DIGEST = "HANGING_PROMISE_REJECTION";
+
+/**
+ * True when `error`, or anything it wraps through `cause` (Drizzle) or
+ * `sourceError` (Neon's `NeonDbError`), is Next's aborted render signal.
+ */
+export function isAbortedRenderError(error: unknown, depth = 0): boolean {
+  if (typeof error !== "object" || error === null || depth > 5) return false;
+  const { digest, cause, sourceError } = error as {
+    digest?: unknown;
+    cause?: unknown;
+    sourceError?: unknown;
+  };
+  return (
+    digest === ABORTED_RENDER_DIGEST ||
+    isAbortedRenderError(cause, depth + 1) ||
+    isAbortedRenderError(sourceError, depth + 1)
+  );
+}
+
 /** Headers that carry a secret, a session or the visitor's IP address. */
 const DROPPED_HEADERS = new Set([
   "authorization",
@@ -276,14 +302,23 @@ const stringProp = (value: object, key: string): string | undefined => {
 /**
  * Reduce a thrown value to its name, message and stack, plus a Stripe error's
  * type, code and request id. Never the raw object, which may hold a whole
- * Stripe session or request.
+ * Stripe session or request. A failed query's params are redacted from the
+ * message and from the stack's first line.
  */
 export function describeError(error: unknown): ErrorSummary {
   if (!(error instanceof Error)) {
     return { name: "NonError", message: String(error) };
   }
-  const summary: ErrorSummary = { name: error.name, message: error.message };
-  if (error.stack) summary.stack = error.stack;
+  const message = redactErrorMessage(error.message);
+  const summary: ErrorSummary = { name: error.name, message };
+  if (error.stack) {
+    // The stack's first lines repeat the message: keep only the frames and
+    // put the redacted message in front of them.
+    const frames = error.stack.indexOf("\n    at ");
+    if (frames !== -1) {
+      summary.stack = `${error.name}: ${message}${error.stack.slice(frames)}`;
+    }
+  }
   const type = stringProp(error, "type");
   if (type?.startsWith("Stripe")) {
     summary.type = type;

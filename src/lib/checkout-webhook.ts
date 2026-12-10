@@ -24,12 +24,19 @@ import {
   type HandledEvent,
   type Transition,
 } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 
 export type EventResult = {
   outcome: "duplicate" | "unknown-order" | Transition["kind"];
   orderId?: string;
   /** Products restocked, for cache invalidation. */
   slugs: string[];
+  /**
+   * Set when this event moved the order to `needs_review`. The caller reports
+   * it after the transaction has committed, so an alert always matches a
+   * stored status (spec 0003, AC-8).
+   */
+  review?: { reason: string; userId: string; sessionId: string };
 };
 
 type ShippingDetails = NonNullable<
@@ -82,17 +89,17 @@ export async function applyCheckoutEvent(
     if (fresh.length === 0) return { outcome: "duplicate", slugs: [] };
 
     if (!isOrderId(orderId)) {
-      console.warn(
-        "[stripe-webhook] event without our order id",
-        event.id,
-        event.type,
-      );
+      log.warn("stripe_webhook.no_order_id", {
+        eventId: event.id,
+        eventType: event.type,
+      });
       return { outcome: "unknown-order", slugs: [] };
     }
 
     const [order] = await tx
       .select({
         id: orders.id,
+        userId: orders.userId,
         status: orders.status,
         totalCents: orders.totalCents,
         currency: orders.currency,
@@ -102,7 +109,10 @@ export async function applyCheckoutEvent(
       .where(eq(orders.id, orderId))
       .for("update");
     if (!order) {
-      console.warn("[stripe-webhook] no order for event", event.id, orderId);
+      log.warn("stripe_webhook.order_not_found", {
+        eventId: event.id,
+        orderId,
+      });
       return { outcome: "unknown-order", orderId, slugs: [] };
     }
 
@@ -138,11 +148,10 @@ export async function applyCheckoutEvent(
     ) {
       // Checkout always collects an address; none usually means the webhook
       // endpoint runs an API version this code doesn't read.
-      console.warn(
-        "[stripe-webhook] completed session without a shipping address",
-        event.id,
+      log.warn("stripe_webhook.missing_shipping", {
+        eventId: event.id,
         orderId,
-      );
+      });
     }
     const stripeFields = {
       stripePaymentStatus: knownPaymentStatus(session.payment_status),
@@ -181,13 +190,6 @@ export async function applyCheckoutEvent(
         return { outcome: "paid", orderId, slugs: [] };
 
       case "review":
-        console.error(
-          "[stripe-webhook] order needs review",
-          orderId,
-          transition.reason,
-          event.id,
-          session.id,
-        );
         // Its stock stays held: money may have been taken, so only a person
         // can decide whether to ship or refund. /admin/stock shows it.
         await tx
@@ -200,7 +202,16 @@ export async function applyCheckoutEvent(
                 { status: "needs_review", updatedAt: now },
           )
           .where(eq(orders.id, orderId));
-        return { outcome: "review", orderId, slugs: [] };
+        return {
+          outcome: "review",
+          orderId,
+          slugs: [],
+          review: {
+            reason: transition.reason,
+            userId: order.userId,
+            sessionId: session.id,
+          },
+        };
 
       case "release":
         return {

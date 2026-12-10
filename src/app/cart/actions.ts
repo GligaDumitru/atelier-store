@@ -23,6 +23,7 @@ import {
   type CartResult,
 } from "@/lib/cart-core";
 import type { CartActionState } from "@/lib/cart-state";
+import { log } from "@/lib/log";
 
 const UNAVAILABLE = "Something went wrong. Try again.";
 
@@ -70,7 +71,7 @@ async function loadFor(
       product: slug ? products.get(slug) : undefined,
     };
   } catch (error) {
-    console.error("[cart] product read failed", error);
+    log.error("cart.product_read_failed", { slug }, error);
     return null;
   }
 }

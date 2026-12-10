@@ -25,6 +25,7 @@ import {
 } from "@/lib/checkout";
 import { isOrderId } from "@/lib/checkout-core";
 import type { CheckoutState } from "@/lib/checkout-state";
+import { log } from "@/lib/log";
 import { requireUser } from "@/lib/session";
 
 const UNAVAILABLE = "Checkout is unavailable right now. Try again.";
@@ -64,7 +65,7 @@ async function updatedBag(fallback: string): Promise<CheckoutState> {
       `We updated your bag. ${changes}Review it and check out again.`,
     );
   } catch (error) {
-    console.error("[checkout] could not update bag", error);
+    log.error("checkout.bag_update_failed", {}, error);
     return refuse(fallback);
   }
 }
@@ -98,7 +99,7 @@ export async function startCheckout(
     );
     if (paidOrderId) return alreadyPaid(paidOrderId);
   } catch (error) {
-    console.error("[checkout] recent order read failed", error);
+    log.error("checkout.recent_order_read_failed", { userId: user.id }, error);
     return refuse(UNAVAILABLE);
   }
 
@@ -113,7 +114,7 @@ export async function startCheckout(
       return updatedBag("Your bag has changed. Review it and try again.");
     }
   } catch (error) {
-    console.error("[checkout] product read failed", error);
+    log.error("checkout.product_read_failed", { userId: user.id }, error);
     return refuse(UNAVAILABLE);
   }
 
@@ -142,7 +143,7 @@ export async function startCheckout(
       refresh();
       return refuse(error.message);
     }
-    console.error("[checkout] could not start checkout", error);
+    log.error("checkout.start_failed", { userId: user.id }, error);
     return refuse(UNAVAILABLE);
   }
 

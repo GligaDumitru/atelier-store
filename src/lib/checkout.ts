@@ -35,6 +35,7 @@ import {
   toStripeLineItems,
   type LockedProduct,
 } from "@/lib/checkout-core";
+import { log } from "@/lib/log";
 import type { SessionUser } from "@/lib/session";
 import { appOrigin, getStripe } from "@/lib/stripe";
 
@@ -316,10 +317,10 @@ export async function openCheckoutSession(
     currency: session.currency,
   };
   if (!session.url || !sessionMatchesOrder(facts, order)) {
-    console.error("[checkout] session does not match order", order.id, facts);
+    // Thrown, not logged: the caller logs it once as checkout.start_failed.
     await stripe.checkout.sessions.expire(session.id).catch(() => {});
     await releaseOrder(order.id, "cancelled");
-    throw new Error("Checkout Session did not match the order");
+    throw new Error(`Checkout Session did not match order ${order.id}`);
   }
 
   let saved: { id: string }[];
@@ -360,6 +361,7 @@ export async function openCheckoutSession(
 
 type OpenOrder = {
   id: string;
+  userId: string;
   totalCents: number;
   currency: string;
   stripeCheckoutSessionId: string | null;
@@ -388,16 +390,22 @@ export const paymentIntentId = (
     ? session.payment_intent
     : (session.payment_intent?.id ?? null);
 
+/** Which shopper facing route found a completed session (spec 0003, AC-8). */
+export type CompletionPath = "checkout_complete" | "checkout_cancel";
+
 /**
  * Records that Stripe reports the session complete. Moves `pending` to
  * `processing` only — the webhook decides `paid`. A session that doesn't
- * match the order (reference, amount, currency) goes to `needs_review`.
+ * match the order (reference, amount, currency) goes to `needs_review`, and
+ * `flagged` is true only when this call stored that change (a webhook that
+ * got there first means no second alert).
  */
 export async function recordCompletedSession(
   order: OpenOrder,
   session: Stripe.Checkout.Session,
-): Promise<void> {
-  if (session.status !== "complete") return;
+  path: CompletionPath,
+): Promise<{ flagged: boolean }> {
+  if (session.status !== "complete") return { flagged: false };
 
   const matches = sessionMatchesOrder(
     {
@@ -407,18 +415,7 @@ export async function recordCompletedSession(
     },
     order,
   );
-  if (!matches) {
-    // Same wording as the webhook's, so one log search finds every order
-    // flagged for review (see /admin/stock).
-    console.error(
-      "[checkout] order needs review",
-      order.id,
-      "completed session does not match order",
-      session.id,
-    );
-  }
-
-  await db
+  const updated = await db
     .update(orders)
     .set({
       status: matches ? "processing" : "needs_review",
@@ -426,7 +423,29 @@ export async function recordCompletedSession(
       stripePaymentIntentId: paymentIntentId(session),
       updatedAt: new Date(),
     })
-    .where(and(eq(orders.id, order.id), eq(orders.status, "pending")));
+    .where(and(eq(orders.id, order.id), eq(orders.status, "pending")))
+    .returning({ id: orders.id });
+
+  const flagged = !matches && updated.length > 0;
+  if (flagged) {
+    // Same event as the webhook's, so one search finds every order flagged
+    // for review (see /admin/stock).
+    log.error(
+      "order.needs_review",
+      {
+        orderId: order.id,
+        reason: "completed session does not match order",
+        userId: order.userId,
+        sessionId: session.id,
+        path,
+      },
+      undefined,
+      { fingerprint: [order.id] },
+    );
+    // Vercel may freeze the function once the response is sent.
+    await log.flush(2000);
+  }
+  return { flagged };
 }
 
 /**
@@ -469,7 +488,7 @@ export async function closeCheckout(
     };
   }
   if (session.status === "complete") {
-    await recordCompletedSession(order, session);
+    await recordCompletedSession(order, session, "checkout_cancel");
     return { outcome: "completed", slugs: [] };
   }
   return { outcome: "open", slugs: [] };
@@ -477,6 +496,7 @@ export async function closeCheckout(
 
 const openOrderColumns = {
   id: true,
+  userId: true,
   totalCents: true,
   currency: true,
   stripeCheckoutSessionId: true,

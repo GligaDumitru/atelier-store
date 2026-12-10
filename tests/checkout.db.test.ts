@@ -13,6 +13,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { config } from "dotenv";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -35,6 +36,11 @@ config({ path: ".env.local", quiet: true });
 config({ quiet: true });
 
 const enabled = process.env.RUN_DB_TESTS === "1";
+
+// Spies on the logger are per test; the real logger is restored after each.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const runId = randomBytes(4).toString("hex");
 const slug = `checkout-test-${runId}`;
 const PRICE = 12345;
@@ -42,6 +48,7 @@ const PRICE = 12345;
 type Checkout = typeof import("@/lib/checkout");
 let checkout: Checkout;
 let webhook: typeof import("@/lib/checkout-webhook");
+let log: typeof import("@/lib/log").log;
 let db: typeof import("@/db").db;
 let schema: typeof import("@/db/schema");
 let drizzle: typeof import("drizzle-orm");
@@ -110,6 +117,7 @@ describe.skipIf(!enabled)(
       schema = await import("@/db/schema");
       checkout = await import("@/lib/checkout");
       webhook = await import("@/lib/checkout-webhook");
+      ({ log } = await import("@/lib/log"));
 
       // Earlier cancelled runs: only leftovers over an hour old.
       await sweep(new Date(Date.now() - 60 * 60 * 1000));
@@ -260,6 +268,7 @@ describe.skipIf(!enabled)(
 
       const sessionless = {
         id: first.id,
+        userId: user.id,
         totalCents: first.totalCents,
         currency: first.currency,
         stripeCheckoutSessionId: null,
@@ -297,6 +306,7 @@ describe.skipIf(!enabled)(
 
       const stale = {
         id: order.id,
+        userId: user.id,
         totalCents: order.totalCents,
         currency: order.currency,
         stripeCheckoutSessionId: null,
@@ -456,12 +466,24 @@ describe.skipIf(!enabled)(
         const sessionId = `cs_test_${runId}_w3`;
         await withSession(order, sessionId);
         await checkout.releaseOrder(order.id, "cancelled");
+        const report = vi.spyOn(log, "error");
 
+        // The details come back for the route to report after commit; nothing
+        // is reported from inside the transaction.
         expect(
           await webhook.applyCheckoutEvent(
             event("checkout.session.completed", order, sessionId),
           ),
-        ).toMatchObject({ outcome: "review" });
+        ).toMatchObject({
+          outcome: "review",
+          orderId: order.id,
+          review: {
+            reason: "payment received for cancelled order",
+            userId: user.id,
+            sessionId,
+          },
+        });
+        expect(report).not.toHaveBeenCalled();
         expect((await statusOf(order.id)).status).toBe("needs_review");
       });
 
@@ -730,11 +752,12 @@ describe.skipIf(!enabled)(
       const orderRow = (id: string) =>
         db.query.orders.findFirst({ where: drizzle.eq(schema.orders.id, id) });
       const asOpen = (
-        order: { id: string; totalCents: number },
+        order: { id: string; totalCents: number; userId?: string },
         sessionId: string | null,
         createdAt = new Date(),
       ) => ({
         id: order.id,
+        userId: order.userId ?? "unused-user-id",
         totalCents: order.totalCents,
         currency: "usd",
         stripeCheckoutSessionId: sessionId,
@@ -762,14 +785,19 @@ describe.skipIf(!enabled)(
             await makeUser("rc1"),
             bag(1),
           );
-          await checkout.recordCompletedSession(
-            asOpen(order, null),
-            session(order, {
-              status: "complete",
-              payment_status: "paid",
-              payment_intent: `pi_test_${runId}_rc1`,
-            }) as never,
-          );
+          const report = vi.spyOn(log, "error");
+          expect(
+            await checkout.recordCompletedSession(
+              asOpen(order, null),
+              session(order, {
+                status: "complete",
+                payment_status: "paid",
+                payment_intent: `pi_test_${runId}_rc1`,
+              }) as never,
+              "checkout_complete",
+            ),
+          ).toEqual({ flagged: false });
+          expect(report).not.toHaveBeenCalled();
           expect(await orderRow(order.id)).toMatchObject({
             status: "processing",
             stripePaymentStatus: "paid",
@@ -778,19 +806,49 @@ describe.skipIf(!enabled)(
           });
         });
 
-        it("flags a completed session that charged a different amount", async () => {
-          const order = await checkout.reserveOrder(
-            await makeUser("rc2"),
-            bag(1),
-          );
-          await checkout.recordCompletedSession(
-            asOpen(order, null),
-            session(order, {
-              status: "complete",
-              amount_total: order.totalCents + 1,
-            }) as never,
-          );
+        it("flags a completed session that charged a different amount, and reports it once stored", async () => {
+          const user = await makeUser("rc2");
+          const order = await checkout.reserveOrder(user, bag(1));
+          const report = vi.spyOn(log, "error");
+          const flush = vi.spyOn(log, "flush");
+          const mismatched = session(order, {
+            status: "complete",
+            amount_total: order.totalCents + 1,
+          }) as never;
+
+          expect(
+            await checkout.recordCompletedSession(
+              asOpen({ ...order, userId: user.id }, null),
+              mismatched,
+              "checkout_complete",
+            ),
+          ).toEqual({ flagged: true });
           expect((await orderRow(order.id))!.status).toBe("needs_review");
+          expect(report).toHaveBeenCalledTimes(1);
+          expect(report).toHaveBeenCalledWith(
+            "order.needs_review",
+            {
+              orderId: order.id,
+              reason: "completed session does not match order",
+              userId: user.id,
+              sessionId: `cs_test_${runId}_${order.id.slice(0, 8)}`,
+              path: "checkout_complete",
+            },
+            undefined,
+            { fingerprint: [order.id] },
+          );
+          expect(flush).toHaveBeenCalledWith(2000);
+
+          // Seen again (a second visit, or the webhook got there first): the
+          // guarded update matches nothing, so no second alert.
+          expect(
+            await checkout.recordCompletedSession(
+              asOpen({ ...order, userId: user.id }, null),
+              mismatched,
+              "checkout_complete",
+            ),
+          ).toEqual({ flagged: false });
+          expect(report).toHaveBeenCalledTimes(1);
         });
 
         it("ignores a session that isn't complete, and orders past pending", async () => {
@@ -801,6 +859,7 @@ describe.skipIf(!enabled)(
           await checkout.recordCompletedSession(
             asOpen(order, null),
             session(order, { status: "open" }) as never,
+            "checkout_complete",
           );
           expect((await orderRow(order.id))!.status).toBe("pending");
 
@@ -808,6 +867,7 @@ describe.skipIf(!enabled)(
           await checkout.recordCompletedSession(
             asOpen(order, null),
             session(order, { status: "complete" }) as never,
+            "checkout_complete",
           );
           expect((await orderRow(order.id))!.status).toBe("cancelled");
         });
@@ -876,6 +936,39 @@ describe.skipIf(!enabled)(
             await checkout.closeCheckout(asOpen(order, sessionId)),
           ).toEqual({ outcome: "open", slugs: [] });
           expect((await orderRow(order.id))!.status).toBe("pending");
+        });
+
+        it("reports a mismatched session paid in another tab as flagged from the cancel path", async () => {
+          const user = await makeUser("cc4");
+          const order = await checkout.reserveOrder(user, bag(1));
+          const sessionId = `cs_test_${runId}_cc4`;
+          stripe.expire.mockRejectedValue(new Error("session is complete"));
+          stripe.retrieve.mockResolvedValue(
+            session(order, {
+              id: sessionId,
+              status: "complete",
+              amount_total: order.totalCents + 1,
+            }),
+          );
+          const report = vi.spyOn(log, "error");
+
+          expect(
+            await checkout.closeCheckout(
+              asOpen({ ...order, userId: user.id }, sessionId),
+            ),
+          ).toEqual({ outcome: "completed", slugs: [] });
+          expect((await orderRow(order.id))!.status).toBe("needs_review");
+          expect(report).toHaveBeenCalledTimes(1);
+          expect(report).toHaveBeenCalledWith(
+            "order.needs_review",
+            expect.objectContaining({
+              orderId: order.id,
+              userId: user.id,
+              path: "checkout_cancel",
+            }),
+            undefined,
+            { fingerprint: [order.id] },
+          );
         });
       });
 

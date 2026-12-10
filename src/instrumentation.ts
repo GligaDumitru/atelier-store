@@ -25,6 +25,9 @@ export function register() {
     release: process.env.VERCEL_GIT_COMMIT_SHA,
     dataCollection: DATA_COLLECTION,
     beforeSend: scrubEvent,
+    // The SDK default would add a stack to every log message; they all come
+    // from log.ts, so Sentry would title them "<anonymous>" and group them.
+    attachStacktrace: false,
     beforeBreadcrumb: (crumb) => (crumb.category === "console" ? null : crumb),
   });
 }
