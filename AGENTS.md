@@ -23,7 +23,8 @@ Node 22 or 24 (`engines` in `package.json` is `>=22 <25`); CI and Vercel run Nod
 - `npm run dev` / `build` / `start` — Next.js (Turbopack)
 - `npm run lint` — ESLint (flat config, `eslint.config.mjs`)
 - `npm run typecheck` — `next typegen && tsc --noEmit` (route types like `PageProps` only exist after typegen, so a fresh clone needs it)
-- `npm run db:generate` / `db:migrate` / `db:push` / `db:studio` — drizzle-kit
+- `npm run db:generate` / `db:push` / `db:studio` — drizzle-kit
+- `npm run db:migrate` — `tsx src/db/migrate.ts`, the only way any environment migrates (CI, every Vercel build, manual runs); never call `drizzle-kit migrate` directly. It holds an advisory lock so only one migration runs at a time, and refuses to connect if `MIGRATE_EXPECT_HOST` is set and the host differs
 - `npm run db:seed` — `tsx src/db/seed.ts`, idempotent catalogue seed
 - `npm run test` — Vitest (`vitest.config.mts`, tests in `tests/`). `RUN_DB_TESTS=1 npm run test` also runs `tests/auth.db.test.ts`, `tests/checkout.db.test.ts`, `tests/orders.db.test.ts` and `tests/admin.db.test.ts` against `DATABASE_URL`; they create and delete their own users (and a test product), but point it at a dev branch, never production. Vitest aliases `server-only` to an empty module (`tests/support/empty.ts`), so `server-only` modules can be imported in tests, and runs test files one at a time because the DB tests share one database.
 - CI (`.github/workflows/ci.yml`) runs lint, typecheck and unit tests on every PR and push to `main`. Build and DB tests run only when the `DATABASE_URL` repository secret is set (point it at a Neon dev branch); fork PRs never get secrets, so those steps skip.
