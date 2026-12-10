@@ -46,7 +46,7 @@ import {
 import { takePage } from "@/lib/orders-core";
 import { LOW_STOCK_AT } from "@/lib/stock";
 
-export const ADMIN_PRODUCTS_PAGE_SIZE = 20;
+const ADMIN_PRODUCTS_PAGE_SIZE = 20;
 
 export type AdminProductSummary = {
   id: number;
@@ -84,6 +84,13 @@ export type CategoryOption = { id: number; name: string; department: string };
 
 const parents = alias(categories, "parents");
 
+/** Products whose name or slug contains `q`; no condition when `q` is empty. */
+const nameOrSlugContains = (q: string): SQL | undefined => {
+  if (!q) return undefined;
+  const pattern = toContainsPattern(q);
+  return or(ilike(products.name, pattern), ilike(products.slug, pattern));
+};
+
 /** Products matching `q` (name or slug), newest first, one page at a time. */
 export async function listAdminProducts({
   q = "",
@@ -94,7 +101,6 @@ export async function listAdminProducts({
   page?: number;
   pageSize?: number;
 }) {
-  const pattern = q ? toContainsPattern(q) : null;
   const rows = await db
     .select({
       id: products.id,
@@ -117,11 +123,7 @@ export async function listAdminProducts({
         eq(productImages.position, 0),
       ),
     )
-    .where(
-      pattern
-        ? or(ilike(products.name, pattern), ilike(products.slug, pattern))
-        : undefined,
-    )
+    .where(nameOrSlugContains(q))
     .orderBy(desc(products.createdAt), desc(products.id))
     .limit(pageSize + 1)
     .offset((page - 1) * pageSize);
@@ -422,7 +424,7 @@ export type StockRow = {
   reservedUnderReview: number;
 };
 
-export const STOCK_PAGE_SIZE = 25;
+const STOCK_PAGE_SIZE = 25;
 
 const stockFilters: Record<StockFilter, SQL | undefined> = {
   all: undefined,
@@ -474,7 +476,6 @@ export async function listStock({
     .groupBy(orderItems.productId)
     .as("held");
 
-  const pattern = q ? toContainsPattern(q) : null;
   const rows = await db
     .select({
       id: products.id,
@@ -487,14 +488,7 @@ export async function listStock({
     })
     .from(products)
     .leftJoin(held, eq(held.productId, products.id))
-    .where(
-      and(
-        stockFilters[filter],
-        pattern
-          ? or(ilike(products.name, pattern), ilike(products.slug, pattern))
-          : undefined,
-      ),
-    )
+    .where(and(stockFilters[filter], nameOrSlugContains(q)))
     .orderBy(asc(products.stockQuantity), asc(products.name), asc(products.id))
     .limit(pageSize + 1)
     .offset((page - 1) * pageSize);

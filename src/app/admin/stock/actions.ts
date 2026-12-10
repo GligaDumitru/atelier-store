@@ -10,6 +10,7 @@ import { changeStock } from "@/lib/admin";
 import {
   parseId,
   parseStockChange,
+  PRODUCT_LIMITS,
   type FieldErrors,
   type StockField,
 } from "@/lib/admin-core";
@@ -97,7 +98,9 @@ export async function changeStockAction(
         refresh();
         return {
           at: Date.now(),
-          errors: { amount: "That would take stock below 0 or above 100,000." },
+          errors: {
+            amount: `That would take stock below 0 or above ${PRODUCT_LIMITS.stock.toLocaleString("en-US")}.`,
+          },
           message: `Nothing was saved. Stock is ${result.current}.`,
           values,
         };

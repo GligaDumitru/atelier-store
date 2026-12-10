@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { ShellSkeleton } from "@/components/page-shell";
 import { listAdminProducts } from "@/lib/admin";
-import { parseProductQuery } from "@/lib/admin-core";
+import { parseProductQuery, PRODUCT_LIMITS } from "@/lib/admin-core";
 import { formatPrice } from "@/lib/catalogue";
 import { parseOrderPage } from "@/lib/orders-core";
 import { requireAdmin } from "@/lib/session";
@@ -54,7 +54,7 @@ async function AdminProducts({ searchParams }: PageProps<"/admin/products">) {
                 name="q"
                 type="search"
                 defaultValue={q}
-                maxLength={80}
+                maxLength={PRODUCT_LIMITS.query}
                 className="field__input"
               />
             </div>
