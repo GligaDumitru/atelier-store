@@ -55,7 +55,7 @@ export const DATA_COLLECTION = {
 /** Next's control flow, thrown on purpose by `redirect()` and `notFound()`. */
 const CONTROL_FLOW_DIGESTS = ["NEXT_REDIRECT", "NEXT_HTTP_ERROR_FALLBACK"];
 
-export function isControlFlowDigest(digest: unknown): boolean {
+function isControlFlowDigest(digest: unknown): boolean {
   return (
     typeof digest === "string" &&
     CONTROL_FLOW_DIGESTS.some((prefix) => digest.startsWith(prefix))
@@ -111,10 +111,10 @@ const isDroppedHeader = (name: string) => {
   return DROPPED_HEADERS.has(lower) || lower.startsWith("x-vercel-ip-");
 };
 
-export const REDACTED = "[redacted]";
+const REDACTED = "[redacted]";
 
 /** Replace every value in a query string (with or without the `?`). */
-export function redactQueryString(query: string): string {
+function redactQueryString(query: string): string {
   const leading = query.startsWith("?") ? "?" : "";
   const body = leading ? query.slice(1) : query;
   if (!body) return query;

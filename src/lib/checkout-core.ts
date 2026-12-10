@@ -5,6 +5,7 @@
 // sends. The same `reconcile` rules the cart page uses decide whether the bag
 // can be bought as-is, so checkout never disagrees with what the shopper saw.
 
+// Type-only, so this module stays free of the database at runtime.
 import type { OrderStatus } from "@/db/schema";
 import { reconcile, type Cart, type CartProduct } from "@/lib/cart-core";
 
@@ -180,7 +181,7 @@ export const isOrderId = (value: string | null): value is string =>
 // ---------------------------------------------------------------------------
 
 /** The Checkout Session events the current flow acts on. Others are ignored. */
-export const HANDLED_EVENTS = [
+const HANDLED_EVENTS = [
   "checkout.session.completed",
   "checkout.session.async_payment_succeeded",
   "checkout.session.async_payment_failed",
@@ -191,9 +192,6 @@ export type HandledEvent = (typeof HANDLED_EVENTS)[number];
 export const isHandledEvent = (type: string): type is HandledEvent =>
   (HANDLED_EVENTS as readonly string[]).includes(type);
 
-/** Type-only, so this module stays free of the database at runtime. */
-type Status = OrderStatus;
-
 /** What a webhook event should do to an order. */
 export type Transition =
   | { kind: "none" }
@@ -202,9 +200,9 @@ export type Transition =
   | { kind: "release"; to: "failed" | "expired" }
   | { kind: "review"; reason: string };
 
-const OPEN: Status[] = ["pending", "processing"];
+const OPEN: OrderStatus[] = ["pending", "processing"];
 /** Stock already handed back: a payment now must not silently become "paid". */
-const RELEASED: Status[] = ["failed", "expired", "cancelled"];
+const RELEASED: OrderStatus[] = ["failed", "expired", "cancelled"];
 
 /**
  * The order change for a verified Stripe event. Pure, so every pair of
@@ -215,7 +213,7 @@ const RELEASED: Status[] = ["failed", "expired", "cancelled"];
  */
 export function planTransition(
   event: HandledEvent,
-  status: Status,
+  status: OrderStatus,
   session: SessionFacts & {
     paymentStatus: string;
     paymentIntentId: string | null;

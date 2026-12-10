@@ -12,7 +12,8 @@ export const MAX_LINES = 20;
 export const MAX_PER_LINE = 10;
 
 const COOKIE_VERSION = 1;
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Lower-case words joined by single hyphens, e.g. "woven-leather-tote". */
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Longest slug / size a cart line may hold; `parseCart` drops longer ones. */
 export const MAX_SLUG_LENGTH = 100;
 export const MAX_SIZE_LENGTH = 20;
@@ -69,7 +70,7 @@ export type CartView = {
   notices: string[];
 };
 
-export const emptyCart = (): Cart => ({ lines: [] });
+const emptyCart = (): Cart => ({ lines: [] });
 
 /** Stable identity of a line. Slugs cannot contain `|`, so it is unambiguous. */
 export const lineKey = (slug: string, size: string | null) =>
@@ -149,11 +150,7 @@ export const serializeCart = (cart: Cart): string =>
   });
 
 /** Units of a product across all of its lines (sizes), optionally skipping one. */
-export const quantityOfProduct = (
-  cart: Cart,
-  slug: string,
-  exceptKey?: string,
-) =>
+const quantityOfProduct = (cart: Cart, slug: string, exceptKey?: string) =>
   cart.lines
     .filter((line) => line.slug === slug && keyOf(line) !== exceptKey)
     .reduce((sum, line) => sum + line.quantity, 0);
