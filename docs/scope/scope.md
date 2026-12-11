@@ -30,7 +30,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 9 | Sitemap & robots | Slice 2 | done |
 | 10 | Admin categories | Slice 3 | planned |
 | 11 | Performance baseline | Slice 3 | planned |
-| 12 | Codebase cleanup pass | Slice 1 | in-progress |
+| 12 | Codebase cleanup pass | Slice 1 | done |
 | 13 | Abuse limits for checkout and search | Slice 1 | planned |
 | 14 | Checkout reporting and session fixes | Slice 2 | done |
 | 15 | Auth and Stripe best practice review | Slice 2 | planned |
@@ -109,10 +109,10 @@ spec: [0003](../specs/0003-error-pages-monitoring/index.md)
 
 ## Slice 1: A real order can be bought, kept safe and shipped
 
-### 12. Codebase cleanup pass · in-progress · Beta
+### 12. Codebase cleanup pass · done · Beta
 A code-simplifier pass made 7 cleanup commits that should not change behavior (shared slug rule, `sessionFacts()`, `nameOrSlugContains()`, `pieceCount()`, unused exports dropped, nested ternaries replaced). Unit tests pass; the DB tests did not run, and one commit touches checkout and the webhook.
 **Done when:** `RUN_DB_TESTS=1 npm run test` passes on a Neon dev branch; a fresh code review and `/security-review` find no change in behavior; the branch merges through the protected `main` flow.
-code on branch `refactor/codebase-simplify-pass`
+merged in #57
 - [x] Build it: code-simplifier pass, one commit per area
 - [x] Run the DB tests against a dev branch: `RUN_DB_TESTS=1 npm run test`
 - [x] Review it (fresh model): `/code-review high` and `/security-review` on the branch (no findings)
