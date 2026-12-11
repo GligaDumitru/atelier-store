@@ -22,7 +22,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 1 | Hosting & environments | Foundation | done |
 | 2 | Developer tooling & dependency upkeep | Foundation | done |
 | 3 | Error pages & monitoring | Foundation | done |
-| 4 | Missed checkout sweep | Slice 1 | planned |
+| 4 | Missed checkout sweep | Slice 1 | in-progress |
 | 5 | Admin orders & fulfilment | Slice 1 | planned |
 | 6 | Purchase smoke test | Slice 1 | planned |
 | 7 | Review resolution & refunds | Slice 2 | planned |
@@ -123,10 +123,21 @@ One checkout can hold up to 200 units of a product (20 lines of 10, sizes counte
 **Done when:** one checkout can hold at most a set number of units of any product; starting checkout is rate limited per user, with a clear message when refused; `/search` is rate limited per client; the limits are tested and written in AGENTS.md.
 - [ ] Design it (spec): `/architect abuse limits for checkout and search`
 
-### 4. Missed checkout sweep · needs a decision
+### 4. Missed checkout sweep · in-progress
 `orders_open_expires_idx` exists "for the sweep of open orders whose webhook may have been missed", but no job runs it. If Stripe's `expired` event never arrives, that stock stays held forever. Tracked in issue #11; it must land before the first real deployment (#10).
 **Done when:** a scheduled job finds `pending` and `processing` orders past `expires_at`, asks Stripe for the session's real state, and records payment or releases stock exactly once (through the existing `releaseOrder` guards), even when the webhook arrives at the same time; a session Stripe reports as paid is never released; an order with no session is released once it is 5 minutes old; the job can't be triggered from the public internet; each run is logged; running it twice changes nothing; the "past expiry" note on `/admin/stock` says when the sweep runs instead of promising the units come back on their own.
-- [ ] Design it (spec): `/architect missed checkout sweep`
+spec: [0004](../specs/0004-missed-checkout-sweep/index.md)
+- [x] Design it (spec): `/architect missed checkout sweep`
+- [ ] Build it: `/develop missed checkout sweep`
+  - [ ] Scheduler spike on a preview: private Schedules target proven, or the `CRON_SECRET` fallback (AC-7, AC-15)
+  - [ ] Shared write path, and the expired case end to end with race and rerun tests (AC-1, AC-2, AC-4, AC-8, AC-9, AC-14)
+  - [ ] Every Stripe state, open sessions and sessionless orders (AC-2, AC-3, AC-5, AC-6)
+  - [ ] Per order failures, `stuck` alerts and the Sentry cron monitor (AC-10, AC-11, AC-12)
+  - [ ] `/admin/stock` note, AGENTS.md, runbook, then the Sentry and Stripe owner steps (AC-13, AC-14, AC-15)
+- [ ] Verify it: `/check verify missed checkout sweep`
+- [ ] Test it: `/test missed checkout sweep`
+- [ ] Review it (fresh model): `/check review missed checkout sweep`
+- [ ] Document it: `/document missed checkout sweep`
 
 ### 5. Admin orders & fulfilment · needs a decision
 The admin Orders page is a placeholder, and the order lifecycle stops at `paid`, so there is no way to mark an order shipped. Admins need a list, a detail view and a fulfilment step.
