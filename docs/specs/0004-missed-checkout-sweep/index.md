@@ -5,7 +5,7 @@
 
 ## Summary
 
-Checkout holds stock while a shopper pays. If Stripe's webhook (the message Stripe sends when a checkout ends) never arrives, that stock stays held forever, and a paid order can stay unpaid in our records. This spec adds a sweep: every 15 minutes, a private Vercel Schedules function finds orders that should have ended, asks Stripe what really happened to each one, and applies the same change the webhook would have made, through the same code. It never releases stock for a session Stripe says is paid, it is safe to run twice or alongside the webhook, and it checks in with Sentry so you hear about it if it stops.
+Checkout holds stock while a shopper pays. If Stripe's webhook (the message Stripe sends when a checkout ends) never arrives, that stock stays held forever, and a paid order can stay unpaid in our records. This spec adds a sweep: every hour, a private Vercel Schedules function finds orders that should have ended, asks Stripe what really happened to each one, and applies the same change the webhook would have made, through the same code. It never releases stock for a session Stripe says is paid, it is safe to run twice or alongside the webhook, and it checks in with Sentry so you hear about it if it stops.
 
 ## Requirements
 
@@ -15,7 +15,7 @@ Checkout holds stock while a shopper pays. If Stripe's webhook (the message Stri
 - As the store owner, I want to be told when the sweep stops running or gives up on an order, so a broken safety net doesn't go unnoticed.
 
 **Acceptance criteria**:
-- **AC-1**: In production, a scheduled run every 15 minutes selects up to 50 stale orders: first sessionless `pending` orders (no `stripe_checkout_session_id`, `created_at` more than 5 minutes ago), then `pending` orders with a session, then `processing` orders, each group oldest `expires_at` first. A stale order with a session is one in `pending` or `processing` whose `expires_at` is more than 15 minutes ago. Orders past the cap wait for the next run. A run stops taking new orders after 240 seconds and leaves the rest for the next run.
+- **AC-1**: In production, a scheduled run every hour selects up to 50 stale orders: first sessionless `pending` orders (no `stripe_checkout_session_id`, `created_at` more than 5 minutes ago), then `pending` orders with a session, then `processing` orders, each group oldest `expires_at` first. A stale order with a session is one in `pending` or `processing` whose `expires_at` is more than 15 minutes ago. Orders past the cap wait for the next run. A run stops taking new orders after 240 seconds and leaves the rest for the next run.
 - **AC-2**: For each stale order with a session, the sweep retrieves that session (and its PaymentIntent) from Stripe's API and applies the change the webhook would have made, through the same shared code: session expired releases the order as `expired`; session complete and paid sets `paid` (with PaymentIntent and shipping address); payment failed or canceled releases it as `failed`; payment still in progress moves `pending` to `processing` and leaves `processing` as is; a session that doesn't match the order (reference, amount, currency) sets `needs_review` and reports `order.needs_review` with `path` `checkout_sweep`.
 - **AC-3**: A `pending` order's session still `open` when the sweep reaches it is expired through Stripe first, then handled as in AC-2 using the session Stripe returns (so a session that completed in the meantime is recorded as complete, not released). A `processing` order whose session reads `open` is never expired; the sweep waits.
 - **AC-4**: An order's stock is released at most once, even when the webhook, a shopper's cancel, or a second sweep run handles the same order at the same moment: exactly one `release` row in `stock_movements` per product per order.
@@ -26,8 +26,8 @@ Checkout holds stock while a shopper pays. If Stripe's webhook (the message Stri
 - **AC-9**: Running the sweep twice in a row changes nothing the second time: no status change and no movement row, and for orders with nothing left to do, no log line besides the run line. Orders that are stuck or failing log again each run (AC-10, AC-11); Sentry groups those repeats into one issue per order by fingerprint, so they alert once.
 - **AC-10**: A Stripe error on one order logs `checkout_sweep.order_failed` (a warning, with `orderId` and `reason`), leaves that order untouched and goes on with the rest; the next run retries it. A database failure fails the whole run, logs `checkout_sweep.failed` as an error and fails the Sentry check in.
 - **AC-11**: An order the sweep leaves open, whether its Stripe call succeeded or failed, while it is in `processing` more than 7 days after `created_at`, or `pending` more than 2 hours past `expires_at`, or `processing` with no session id, logs `checkout_sweep.stuck` as an error (`orderId`, `status`, `reason`), fingerprinted by order id (one Sentry issue per order), and a production Sentry alert rule emails you on a new one.
-- **AC-12**: Each run checks in with a Sentry cron monitor (schedule every 15 minutes, UTC, 20 minute margin, 5 minute max runtime): `in_progress` at the start, then `ok` or `error`, tagged with the environment so a preview never alerts, and flushed by `log.flush` before the route returns. A missed or failed run alerts you in production. Check ins go through `src/lib/log.ts`, so the "only the logger imports Sentry" rule still holds.
-- **AC-13**: The "past expiry" note on `/admin/stock` says the sweep runs every 15 minutes and returns those units within about 30 minutes of expiry, and still says not to add them back by hand.
+- **AC-12**: Each run checks in with a Sentry cron monitor (schedule hourly, UTC, 20 minute margin, 5 minute max runtime): `in_progress` at the start, then `ok` or `error`, tagged with the environment so a preview never alerts, and flushed by `log.flush` before the route returns. A missed or failed run alerts you in production. Check ins go through `src/lib/log.ts`, so the "only the logger imports Sentry" rule still holds.
+- **AC-13**: The "past expiry" note on `/admin/stock` says the sweep runs every hour and returns those units within about 75 minutes of expiry, and still says not to add them back by hand.
 - **AC-14**: `paid` is still written by one function only, now shared by the webhook and the sweep; the webhook's behavior is unchanged (its existing tests pass untouched), and the AGENTS.md checkout rules say "only Stripe data verified server side sets `paid`: the webhook (signed events) and the sweep (sessions fetched from Stripe's API)".
 - **AC-15**: The schedule is active in production only. Previews stay off unless enabled by hand. `docs/deployment.md` covers enabling it on a preview, running it once by hand, the two new alert rules, the cron monitor and the Stripe key permission the sweep needs.
 
@@ -35,7 +35,7 @@ Checkout holds stock while a shopper pays. If Stripe's webhook (the message Stri
 
 **Chosen option**: Option 1: Per order session check on a private Vercel Schedules function, sharing the webhook's write path.
 
-Every 15 minutes, a private Vercel Schedules function retrieves each stale order's own Checkout Session and PaymentIntent from Stripe, turns that state into the webhook event it stands for, and applies it through the same `planTransition` and write code the webhook uses.
+Every hour, a private Vercel Schedules function retrieves each stale order's own Checkout Session and PaymentIntent from Stripe, turns that state into the webhook event it stands for, and applies it through the same `planTransition` and write code the webhook uses.
 
 **Implementation skills**: `vercel-schedules` (Vercel plugin skill) · `stripe-best-practices` (Stripe plugin skill) · `sentry-nextjs-sdk` (Sentry skill, for the cron monitor check in)
 
@@ -99,7 +99,7 @@ sweepEventFor(
 
 | Surface | Kind | Key inputs | Key outputs | Auth | Key errors |
 |---|---|---|---|---|---|
-| `src/app/api/checkout-sweep/route.ts` `POST` | Vercel Schedules `function` target, wrapped in `handleSchedule` from `@vercel/schedules`, declared in `vercel.json` with the `schedule/v1beta` trigger as its only trigger and a schedule named `checkout-sweep` at `*/15 * * * *` (UTC, Hobby jitter 15) | schedule metadata (name, execution id, scheduled time), used for logs only | 200 on a completed run (even with per order Stripe errors); 500 when the run fails | private: no URL, only Vercel's scheduler can invoke it | 500 on database failure |
+| `src/app/api/checkout-sweep/route.ts` `POST` | Vercel Schedules `function` target, wrapped in `handleSchedule` from `@vercel/schedules`, declared in `vercel.json` with the `schedule/v1beta` trigger as its only trigger and a schedule named `checkout-sweep` at `0 * * * *` (UTC, Hobby jitter 15) | schedule metadata (name, execution id, scheduled time), used for logs only | 200 on a completed run (even with per order Stripe errors); 500 when the run fails | private: no URL, only Vercel's scheduler can invoke it | 500 on database failure |
 | Same route, fallback only (AC-7) | Schedules `path` target, `POST` | `Authorization: Bearer <CRON_SECRET>` | as above | bearer secret, constant time compare, before any other work | 401 missing or wrong secret, 401 when `CRON_SECRET` is unset |
 | `runCheckoutSweep(now = new Date(), deadlineMs = 240_000)` in `src/lib/checkout-sweep.ts` (`server-only`) | the run, called by the route and by DB tests; handles orders one at a time, stops taking new ones at the deadline, and after each order (success or Stripe error) decides `stuck` from the selected row unless the order changed | `now`, deadline | `{ checked, slugs, results }` | n/a (server only) | throws on database failure |
 | `sweepOrder(order)` in `src/lib/checkout-sweep.ts` | one order: Stripe reads outside a transaction, then one transaction that locks the order, checks its session id still equals the retrieved one (else outcome `none`), re-plans from the locked status and applies with `ownSession = true` | a selected order row | `{ outcome, status?, slugs, review?, warning? }` | n/a | throws a Stripe error, caught per order by the run |
@@ -125,8 +125,8 @@ The route exports `maxDuration = 300`. The run's select reads `id`, `userId`, `s
 | run log | `count`, `outcome` | number of orders handled before the deadline; `ok` or `failed` |
 | applied log | `orderId`, `outcome`, `status` | the order; the transition kind (`release`, `paid`, `processing`, `review`) or `cancelled` for sessionless; the order's new status |
 | review report | `reason`, `userId`, `sessionId`, `path` | the transition's reason; `orders.user_id`; the session id; the literal `checkout_sweep` (added to `CompletionPath`) |
-| cron check in | slug, schedule, margin, max runtime | constants: `checkout-sweep`, `*/15 * * * *` UTC, margin 20 minutes, max runtime 5 minutes |
-| admin note | the cadence and the "about 30 minutes" | written copy, matching the schedule and `SWEEP_GRACE_MS` |
+| cron check in | slug, schedule, margin, max runtime | constants: `checkout-sweep`, `0 * * * *` UTC, margin 20 minutes, max runtime 5 minutes |
+| admin note | the cadence and the "about 75 minutes" | written copy, matching the schedule and `SWEEP_GRACE_MS` |
 
 **Key invariants**:
 - `paid` is written in one place, `applyTransition`, and only from Stripe data verified server side (a signed event, or a session fetched by our secret key).
@@ -146,7 +146,7 @@ The route exports `maxDuration = 300`. The run's select reads `id`, `userId`, `s
 
 **Configuration required**:
 - `@vercel/schedules` package (new dependency).
-- `vercel.json`: a `functions` entry for the sweep route with `experimentalTriggers: [{ "type": "schedule/v1beta" }]`, and `schedules.checkout-sweep` (`schedule` `*/15 * * * *`, `function` = the route's build output path, confirmed in build step 1).
+- `vercel.json`: a `functions` entry for the sweep route with `experimentalTriggers: [{ "type": "schedule/v1beta" }]`, and `schedules.checkout-sweep` (`schedule` `0 * * * *`, `function` = the route's build output path, confirmed in build step 1).
 - `CRON_SECRET`: fallback only (AC-7). Random, at least 32 bytes, a separate Secret per environment.
 - Sentry: a cron monitor `checkout-sweep` (upserted by the first check in) and two alert rules (see `docs/deployment.md`). Free plan monitor limits to be confirmed at build time.
 - Stripe: PaymentIntents read permission on each environment's restricted key.
@@ -181,7 +181,7 @@ Tracer Bullet: prove the scheduler first (the one unknown), then one thin path t
 ## Consequences
 
 **Positive**:
-- Stock held by a lost webhook, a crash mid checkout or a failed best effort release comes back within about 30 minutes, with no manual step.
+- Stock held by a lost webhook, a crash mid checkout or a failed best effort release comes back within about 75 minutes of expiry, with no manual step.
 - A payment whose webhook was lost still ends `paid` and gets its address, so it can ship.
 - The rules stay in one place: the sweep adds no new transition, only a new source of the same facts.
 - A dead sweep is noticed (cron monitor), and so is an order it can't settle (`stuck`).
@@ -189,8 +189,8 @@ Tracer Bullet: prove the scheduler first (the one unknown), then one thin path t
 **Negative / tradeoffs**:
 - "Only the webhook sets `paid`" becomes "only verified Stripe data sets `paid`". The webhook is no longer the single entry point to that write, though the write itself is still one function.
 - Vercel Schedules is in beta, and the private target is documented for plain functions; step 1 may push the build to the `CRON_SECRET` fallback, which is a public route behind a secret.
-- On Hobby the run can start up to 15 minutes late (jitter), so units can stay held up to about 45 minutes past expiry in the worst case.
-- `processing` orders are re-read from Stripe every 15 minutes until they settle (bank debits can take days). Each stale order costs one retrieve (with `expand: ["payment_intent"]`), plus one expire call for an `open` session. Cheap at today's volume.
+- On Hobby the run can start up to 15 minutes late (jitter), so units can stay held up to about 90 minutes past expiry in the worst case.
+- `processing` orders are re-read from Stripe every hour until they settle (bank debits can take days). Each stale order costs one retrieve (with `expand: ["payment_intent"]`), plus one expire call for an `open` session. Cheap at today's volume.
 - With the client's 20 second timeout and one retry, a slow Stripe can make one order take about 40 seconds or more, so a run may handle far fewer than 50 orders before its 240 second deadline; the rest wait for the next run.
 - Stuck and failing orders log on every run until fixed. Sentry groups them into one issue per order, but the logs repeat.
 - A sweep change writes no `stripe_events` row, so "which events did we process" no longer covers every change; the `checkout_sweep.applied` log line does.
