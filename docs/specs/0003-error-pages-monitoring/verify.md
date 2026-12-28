@@ -72,7 +72,7 @@ Run the webhook steps on the PR's preview, forwarding with `stripe listen` as in
 - [x] No email arrives for any of the preview events above (every rule is filtered to production) → AC-9
 - [x] In Sentry, each of rules (a), (b) and (c) shows `environment: production`, the right `event` tag filter and an email action; its "Send Test Notification" email arrives → AC-7, AC-8, AC-9
 - [x] Sentry's default "Send a notification for high priority issues" rule is removed or filtered to production → AC-9
-- [x] The uptime monitor checks `https://atelier-store.gligadumitru.com/` every 5 minutes for `production`, and its downtime alert emails you; **Settings → Subscription** shows it stays after the trial → AC-13
+- [x] The uptime monitor checks `https://atelier-store.gligadumitru.com/robots.txt` (moved from the home page on 2026-12-28) every 5 minutes for `production`, and its downtime alert emails you; **Settings → Subscription** shows it stays after the trial → AC-13
 - [x] `docs/deployment.md` has the Monitoring section (setup, variables, the three rules, uptime, IP setting, reference code search) and `.env.example` has `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` placeholders → AC-14
 
 ### Commands
