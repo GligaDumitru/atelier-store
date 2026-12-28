@@ -188,7 +188,11 @@ Each flagged order is its own issue (grouped by order id), so rule (a) emails on
 
 ### Uptime monitor
 
-In Sentry's **Monitors** page, create an uptime monitor: URL `https://atelier-store.gligadumitru.com/`, method `GET`, interval 5 minutes, environment `production`, then an alert on that monitor's downtime issues that emails you. By default Sentry opens a downtime issue after 3 failed checks in a row, so about 15 minutes after the site goes down. If the free plan has no uptime monitor once the trial ends, the spec falls back to Checkly's free tier or no uptime check (decide with `/architect`).
+In Sentry's **Monitors** page, create an uptime monitor: URL `https://atelier-store.gligadumitru.com/robots.txt`, method `GET`, interval 5 minutes, environment `production`, then an alert on that monitor's downtime issues that emails you. By default Sentry opens a downtime issue after 3 failed checks in a row, so about 15 minutes after the site goes down.
+
+Keep the monitor on `/robots.txt`, not a page that reads the catalogue. The home page's cache goes stale after a minute, so a check every 5 minutes queries Neon nearly every time and stops the compute from sleeping, which can use up the free plan's 100 CU-hours before the month ends. The monitor therefore shows that the site responds, not that the database works; database failures are reported as Sentry errors instead.
+
+If the free plan has no uptime monitor once the trial ends, the spec falls back to Checkly's free tier or no uptime check (decide with `/architect`).
 
 ### Find an event from a shopper's reference code
 
