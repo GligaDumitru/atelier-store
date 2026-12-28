@@ -93,7 +93,7 @@ You only do this once. The order matters: production's database, variables and d
 2. Create a restricted key there with **Checkout Sessions: Write** (the only API the app calls). Store it as Production `STRIPE_SECRET_KEY`.
 3. Workbench → Webhooks → add an endpoint:
    - URL `https://atelier-store.gligadumitru.com/api/stripe/webhook`
-   - API version `2026-11-18.endive`, the one pinned in `src/lib/stripe.ts`
+   - API version `2026-12-16.endive`, the one pinned in `src/lib/stripe.ts`
    - exactly these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`
 4. Copy the endpoint's signing secret and store it as Production `STRIPE_WEBHOOK_SECRET`.
 
