@@ -16,7 +16,7 @@ export function getStripe(): Stripe {
 
   client = new Stripe(key, {
     // Pinned so a Dashboard default change can't alter payloads under us.
-    apiVersion: "2026-11-18.endive",
+    apiVersion: "2026-12-16.endive",
     appInfo: { name: "atelier-store" },
     // Bounded so a retry still fits the session's expires_at slack.
     timeout: 20_000,
